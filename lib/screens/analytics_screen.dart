@@ -27,6 +27,12 @@ class AnalyticsScreen extends StatefulWidget {
 }
 
 class _AnalyticsScreenState extends State<AnalyticsScreen> {
+  static const double _statSpacing = 16;
+
+  /// Minimum width a HIGHLIGHTS tile needs at 1.0x text scale before its
+  /// label and value start to truncate.
+  static const double _minStatTileWidth = 130;
+
   String _selectedRange = 'All Time';
 
   List<DiaryEntry> get _filteredEntries {
@@ -128,27 +134,38 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 ),
                 child: Row(
                   children: [
-                    GestureDetector(
-                      onTap: widget.onBackPressed,
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: AppTheme.getCardBackground(
-                            brightness,
-                            palette,
-                          ),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.05),
-                              blurRadius: 10,
-                              offset: const Offset(0, 4),
+                    Semantics(
+                      button: true,
+                      label: 'Back',
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: widget.onBackPressed,
+                          child: Center(
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: AppTheme.getCardBackground(
+                                  brightness,
+                                  palette,
+                                ),
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.05),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: const Center(
+                                child: Icon(Icons.arrow_back, size: 18),
+                              ),
                             ),
-                          ],
-                        ),
-                        child: const Center(
-                          child: Icon(Icons.arrow_back, size: 18),
+                          ),
                         ),
                       ),
                     ),
@@ -250,6 +267,22 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
   }
 
+  /// WCAG AA (>= 4.5:1) selection fill for the filter chips. White ink on the
+  /// raw lilac accent gradient only reaches ~3.8:1, so the selected chip uses
+  /// the same palette hue deepened toward black; in both themes it then keeps
+  /// the lilac identity while clearing 4.5:1 white text contrast.
+  LinearGradient _selectedChipGradient(String palette) {
+    Color deepen(Color color) => Color.lerp(color, Colors.black, 0.35)!;
+    return LinearGradient(
+      colors: [
+        deepen(AppTheme.getPrimaryColor(palette)),
+        deepen(AppTheme.getSecondaryColor(palette)),
+      ],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    );
+  }
+
   Widget _buildRangeSelector(Brightness brightness, String palette) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -265,18 +298,15 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 });
               },
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                constraints: const BoxConstraints(minHeight: 48),
                 decoration: BoxDecoration(
-                  gradient: isSelected
-                      ? AppTheme.getAccentGradient(palette)
-                      : null,
+                  gradient: isSelected ? _selectedChipGradient(palette) : null,
                   color: isSelected
                       ? null
                       : AppTheme.getCardBackground(brightness, palette),
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(24),
                   boxShadow: isSelected
                       ? [
                           BoxShadow(
@@ -335,23 +365,67 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         ],
         border: Border.all(color: AppTheme.getHairlineColor(brightness)),
       ),
-      child: GridView.count(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        crossAxisCount: 2,
-        crossAxisSpacing: 16,
-        mainAxisSpacing: 16,
-        childAspectRatio: 2.2,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textScaler = MediaQuery.textScalerOf(context);
+          final columnWidth = (constraints.maxWidth - _statSpacing) / 2;
+
+          // 'Current Streak' and '13 words' need roughly 130dp at 1.0x, so the
+          // 2x2 grid only holds while the scaled text still fits one column.
+          // Below that (e.g. 320dp @ 1.6x) stack the tiles instead of
+          // ellipsizing labels and values mid-word.
+          final singleColumn =
+              columnWidth < _minStatTileWidth * textScaler.scale(1);
+
+          final tiles = <Widget>[
+            _buildStatItem(brightness, 'Total Entries', '$totalEntries', '📝'),
+            _buildStatItem(
+              brightness,
+              'Total words',
+              '$totalWords words',
+              '✍️',
+            ),
+            _buildStatItem(brightness, 'Current Streak', '$streak days', '🔥'),
+            _buildStatItem(
+              brightness,
+              'Average mood',
+              '${_getMoodLabel(avgMood)} $avgMood',
+              '🎭',
+            ),
+          ];
+
+          if (singleColumn) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < tiles.length; i++) ...[
+                  if (i > 0) const SizedBox(height: _statSpacing),
+                  tiles[i],
+                ],
+              ],
+            );
+          }
+
+          return Column(
+            children: [
+              _buildStatRow(tiles[0], tiles[1]),
+              const SizedBox(height: _statSpacing),
+              _buildStatRow(tiles[2], tiles[3]),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildStatRow(Widget first, Widget second) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildStatItem(brightness, 'Total Entries', '$totalEntries', '📝'),
-          _buildStatItem(brightness, 'Total words', '$totalWords words', '✍️'),
-          _buildStatItem(brightness, 'Current Streak', '$streak days', '🔥'),
-          _buildStatItem(
-            brightness,
-            'Average mood',
-            '${_getMoodLabel(avgMood)} $avgMood',
-            '🎭',
-          ),
+          Expanded(child: first),
+          const SizedBox(width: _statSpacing),
+          Expanded(child: second),
         ],
       ),
     );
@@ -374,7 +448,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             Flexible(
               child: Text(
                 label,
-                overflow: TextOverflow.ellipsis,
+                softWrap: true,
                 style: safeGoogleFont(
                   'Quicksand',
                   fontSize: 12,
@@ -388,7 +462,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         const SizedBox(height: 6),
         Text(
           value,
-          overflow: TextOverflow.ellipsis,
+          softWrap: true,
           style: safeGoogleFont(
             'Quicksand',
             fontSize: 20,
