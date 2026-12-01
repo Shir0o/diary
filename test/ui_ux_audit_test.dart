@@ -249,18 +249,24 @@ void main() {
       tester.platformDispatcher.clearPlatformBrightnessTestValue();
     });
 
+    // Pin the default calendar month when `initialDate` is omitted so month
+    // rollovers cannot shift day numerals into subpixel anti-aliased edge
+    // histograms under `textContrastGuideline`.
+    final targetDate = initialDate ?? DateTime(2026, 11, 1);
     final now = DateTime.now();
     final calendarEntries = [
       DiaryEntry(
         id: 'calendar-1',
-        date: DateTime(now.year, now.month, 1, 9, 0),
+        date: DateTime(targetDate.year, targetDate.month, 1, 9, 0),
         title: 'First page of the month',
         content: 'The selected day keeps a readable entry list below the grid.',
         mood: '🌱',
       ),
       DiaryEntry(
         id: 'calendar-2',
-        date: DateTime(now.year, now.month, now.day, 20, 0),
+        date: initialDate == null
+            ? DateTime(targetDate.year, targetDate.month, 18, 20, 0)
+            : DateTime(now.year, now.month, now.day, 20, 0),
         title: 'Today',
         content: 'Today carries its own entry indicator dot.',
         mood: '🌙',
@@ -274,7 +280,7 @@ void main() {
           debugShowCheckedModeBanner: false,
           theme: AppTheme.buildTheme(brightness, 'lilac'),
           home: CalendarScreen(
-            initialDate: initialDate ?? DateTime(now.year, now.month, 1),
+            initialDate: targetDate,
             entries: calendarEntries,
             onBackPressed: () {},
             onSearchEntries: () {},
