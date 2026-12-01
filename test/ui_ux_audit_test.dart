@@ -238,8 +238,12 @@ void main() {
     double textScaleFactor = 1.0,
     DateTime? initialDate,
   }) async {
-    tester.view.physicalSize = size;
-    tester.view.devicePixelRatio = 1.0;
+    // Render at 2.0x DPR (preserving logical `size`) so 14dp day numerals do not
+    // collapse into anti-aliased edge pixels on fractional column widths
+    // (348 / 7 = 49.71dp) when textContrastGuideline histograms the cell.
+    const dpr = 2.0;
+    tester.view.physicalSize = size * dpr;
+    tester.view.devicePixelRatio = dpr;
     tester.platformDispatcher.textScaleFactorTestValue = textScaleFactor;
     tester.platformDispatcher.platformBrightnessTestValue = brightness;
     addTearDown(() {
