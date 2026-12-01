@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.7](https://github.com/Shir0o/diary/compare/v0.2.6...v0.2.7) (2026-12-01)
+
+
+### Bug Fixes
+
+* **ui:** fix analytics responsive layout, contrast, and tap targets ([#93](https://github.com/Shir0o/diary/issues/93)) ([fdcfa48](https://github.com/Shir0o/diary/commit/fdcfa480a9c0c7cee82e5da0dabbf99809c82871))
+
 ## [0.2.6](https://github.com/Shir0o/diary/compare/v0.2.5...v0.2.6) (2026-11-23)
 
 
