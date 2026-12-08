@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.8](https://github.com/Shir0o/diary/compare/v0.2.7...v0.2.8) (2026-12-08)
+
+
+### Bug Fixes
+
+* **ui:** enforce 48dp minimum tap targets in settings ([#96](https://github.com/Shir0o/diary/issues/96)) ([e809799](https://github.com/Shir0o/diary/commit/e80979984d4f5b4e23e854907964ad41fe77a9c3))
+
 ## [0.2.7](https://github.com/Shir0o/diary/compare/v0.2.6...v0.2.7) (2026-12-01)
 
 
