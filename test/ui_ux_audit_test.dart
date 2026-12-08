@@ -686,19 +686,10 @@ void main() {
 
       await captureGolden(tester, 'settings_light');
 
-      // Audit finding: `androidTapTargetGuideline` currently fails here — the
-      // ACCOUNT / TRASH & ARCHIVE action rows (e.g. 'Sign in with Google',
-      // 'Media Gallery', 'View Archive', 'View Trash') measure 46dp tall
-      // (12dp padding above and below a 22dp icon), 2dp under the 48dp
-      // Android minimum. This is a product-layout issue in
-      // lib/screens/settings_screen.dart, not a test issue, so the assertion
-      // stays out of this test-only change and the finding is reported.
-      await expectLater(tester, meetsGuideline(textContrastGuideline));
-
-      expect(
-        overflowErrors,
-        isEmpty,
-        reason: 'RenderFlex overflows detected: $overflowErrors',
+      await expectScreenGuidelines(
+        tester,
+        label: 'Settings (light)',
+        overflowErrors: overflowErrors,
       );
     });
 
@@ -716,14 +707,10 @@ void main() {
 
       await captureGolden(tester, 'settings_dark');
 
-      // Same 46dp ACCOUNT / TRASH & ARCHIVE action rows as `settings_light`
-      // (a product-layout issue in settings_screen.dart, not a test issue), so
-      // the tap target guideline stays out of this test-only change.
       await expectScreenGuidelines(
         tester,
         label: 'Settings (dark)',
         overflowErrors: overflowErrors,
-        checkTapTargets: false,
       );
     });
 
@@ -745,14 +732,10 @@ void main() {
 
       await captureGolden(tester, 'settings_small_large_font');
 
-      // The 46dp action rows also miss the 48dp tap target, and 320dp at 1.6x
-      // is the tightest layout the settings list has to survive, so the
-      // contrast and overflow checks are the meaningful ones here.
       await expectScreenGuidelines(
         tester,
         label: 'Settings (320dp @ 1.6x)',
         overflowErrors: overflowErrors,
-        checkTapTargets: false,
       );
     });
 
