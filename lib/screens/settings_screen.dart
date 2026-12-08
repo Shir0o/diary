@@ -666,29 +666,34 @@ class _SettingsScreenState extends State<SettingsScreen>
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            Icon(icon, color: effectiveIconColor, size: 22),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Text(
-                title,
-                style: safeGoogleFont(
-                  'Quicksand',
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: effectiveTextColor,
+      child: ConstrainedBox(
+        // Keep the 12dp visual padding but guarantee the 48dp minimum tap
+        // target (22dp icon + 2x12dp padding is only 46dp).
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Icon(icon, color: effectiveIconColor, size: 22),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(
+                  title,
+                  style: safeGoogleFont(
+                    'Quicksand',
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: effectiveTextColor,
+                  ),
                 ),
               ),
-            ),
-            Icon(
-              Icons.chevron_right,
-              color: AppTheme.getFaintColor(brightness),
-              size: 18,
-            ),
-          ],
+              Icon(
+                Icons.chevron_right,
+                color: AppTheme.getFaintColor(brightness),
+                size: 18,
+              ),
+            ],
+          ),
         ),
       ),
     );
