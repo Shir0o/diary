@@ -650,6 +650,17 @@ void main() {
       expect(find.byType(NewEntryScreen), findsOneWidget);
       await captureGolden(tester, 'step5_new_entry');
 
+      expect(
+        find.text("Speak and we'll transcribe it in real time"),
+        findsOneWidget,
+      );
+      expect(find.text('+ Add tag'), findsOneWidget);
+      await expectScreenGuidelines(
+        tester,
+        label: 'NewEntryScreen (light, click-through)',
+        overflowErrors: overflowErrors,
+      );
+
       // Tags modal bottom sheet from the composer toolbar.
       await tester.tap(find.byIcon(Icons.label_outlined));
       await tester.pumpAndSettle();

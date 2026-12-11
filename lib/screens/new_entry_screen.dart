@@ -128,6 +128,19 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
     final colorScheme = theme.colorScheme;
     final primary = colorScheme.primary;
 
+    // WCAG AA: white 'Save' ink on the raw lilac accent gradient only reaches
+    // ~3.8:1, so the button uses the same deepened palette as AnalyticsScreen's
+    // selected chip, keeping the lilac identity while clearing 4.5:1.
+    Color deepen(Color color) => Color.lerp(color, Colors.black, 0.35)!;
+    final saveGradient = LinearGradient(
+      colors: [
+        deepen(AppTheme.getPrimaryColor('lilac')),
+        deepen(AppTheme.getSecondaryColor('lilac')),
+      ],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    );
+
     return PopScope(
       canPop: !_hasUnsavedChanges(),
       onPopInvokedWithResult: (didPop, result) async {
@@ -154,30 +167,45 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    GestureDetector(
-                      onTap: () => Navigator.of(context).maybePop(),
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: AppTheme.getCardBackground(
-                            brightness,
-                            'lilac',
+                    Semantics(
+                      button: true,
+                      label: 'Back',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => Navigator.of(context).maybePop(),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
                           ),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.05),
-                              blurRadius: 10,
-                              offset: const Offset(0, 4),
+                          child: Center(
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: AppTheme.getCardBackground(
+                                  brightness,
+                                  'lilac',
+                                ),
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.05),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: Center(
+                                child: Icon(
+                                  Icons.arrow_back,
+                                  size: 18,
+                                  color: AppTheme.getMutedColor(brightness),
+                                ),
+                              ),
                             ),
-                          ],
-                        ),
-                        child: Center(
-                          child: Icon(
-                            Icons.arrow_back,
-                            size: 18,
-                            color: AppTheme.getMutedColor(brightness),
                           ),
                         ),
                       ),
@@ -197,42 +225,58 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                           'Saved locally',
                           style: safeGoogleFont(
                             'Quicksand',
-                            fontSize: 11,
-                            color: AppTheme.getFaintColor(brightness),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.getMutedColor(brightness),
                           ),
                         ),
                       ],
                     ),
-                    GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _isSavingOrDiscarding = true;
-                        });
-                        Navigator.of(context).pop(_buildEntry());
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          gradient: AppTheme.getAccentGradient('lilac'),
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: primary.withValues(alpha: 0.3),
-                              blurRadius: 12,
-                              offset: const Offset(0, 6),
+                    Semantics(
+                      button: true,
+                      label: 'Save',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          setState(() {
+                            _isSavingOrDiscarding = true;
+                          });
+                          Navigator.of(context).pop(_buildEntry());
+                        },
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          child: Center(
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                gradient: saveGradient,
+                                borderRadius: BorderRadius.circular(20),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: primary.withValues(alpha: 0.3),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: Text(
+                                'Save',
+                                style: safeGoogleFont(
+                                  'Quicksand',
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13.5,
+                                ),
+                              ),
                             ),
-                          ],
-                        ),
-                        child: Text(
-                          'Save',
-                          style: safeGoogleFont(
-                            'Quicksand',
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13.5,
                           ),
                         ),
                       ),
@@ -263,8 +307,10 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Wrap(
+                        alignment: WrapAlignment.spaceEvenly,
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
                           _buildMoodButton('😊', 'happy'),
                           _buildMoodButton('😌', 'calm'),
@@ -277,36 +323,41 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                       const SizedBox(height: 20),
 
                       // Formatting Toolbar (Visual Placeholder)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 6,
-                          horizontal: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(
-                              color: AppTheme.getHairlineColor(brightness),
+                      // Decorative only: these glyphs are not actionable, so
+                      // they are hidden from the semantics tree instead of
+                      // being announced as fake controls.
+                      ExcludeSemantics(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 6,
+                            horizontal: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(
+                                color: AppTheme.getHairlineColor(brightness),
+                              ),
                             ),
                           ),
-                        ),
-                        margin: const EdgeInsets.only(bottom: 12),
-                        child: Row(
-                          children: [
-                            _buildToolbarIcon('B', true, false),
-                            const SizedBox(width: 6),
-                            _buildToolbarIcon('I', false, true),
-                            const SizedBox(width: 6),
-                            _buildToolbarIcon(
-                              'U',
-                              false,
-                              false,
-                              underline: true,
-                            ),
-                            const SizedBox(width: 6),
-                            _buildToolbarIcon('•', false, false),
-                            const SizedBox(width: 6),
-                            _buildToolbarIcon('“”', false, false),
-                          ],
+                          margin: const EdgeInsets.only(bottom: 12),
+                          child: Row(
+                            children: [
+                              _buildToolbarIcon('B', true, false),
+                              const SizedBox(width: 6),
+                              _buildToolbarIcon('I', false, true),
+                              const SizedBox(width: 6),
+                              _buildToolbarIcon(
+                                'U',
+                                false,
+                                false,
+                                underline: true,
+                              ),
+                              const SizedBox(width: 6),
+                              _buildToolbarIcon('•', false, false),
+                              const SizedBox(width: 6),
+                              _buildToolbarIcon('“”', false, false),
+                            ],
+                          ),
                         ),
                       ),
 
@@ -458,9 +509,13 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                                     shape: BoxShape.circle,
                                   ),
                                   child: const Center(
-                                    child: Text(
-                                      '🎙️',
-                                      style: TextStyle(fontSize: 18),
+                                    // Decorative: the "Dictate" label carries
+                                    // the meaning for screen readers.
+                                    child: ExcludeSemantics(
+                                      child: Text(
+                                        '🎙️',
+                                        style: TextStyle(fontSize: 18),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -483,7 +538,7 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        'Speak and we\'ll transcribe it in',
+                                        'Speak and we\'ll transcribe it in real time',
                                         style: safeGoogleFont(
                                           'Quicksand',
                                           fontSize: 12,
@@ -612,9 +667,12 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  const Text(
-                                    '🖼️',
-                                    style: TextStyle(fontSize: 20),
+                                  const ExcludeSemantics(
+                                    // Decorative: "Photo" labels the control.
+                                    child: Text(
+                                      '🖼️',
+                                      style: TextStyle(fontSize: 20),
+                                    ),
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
@@ -645,9 +703,12 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Text(
-                                  '🎬',
-                                  style: TextStyle(fontSize: 20),
+                                const ExcludeSemantics(
+                                  // Decorative: "Video" labels the placeholder.
+                                  child: Text(
+                                    '🎬',
+                                    style: TextStyle(fontSize: 20),
+                                  ),
                                 ),
                                 const SizedBox(height: 3),
                                 Text(
@@ -681,7 +742,10 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
-                        children: _tags.map((t) => _buildTagPill(t)).toList(),
+                        children: [
+                          ..._tags.map((t) => _buildTagPill(t)),
+                          _buildAddTagPill(),
+                        ],
                       ),
                       const SizedBox(height: 20),
 
@@ -706,38 +770,53 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                         ),
                         child: Column(
                           children: [
-                            GestureDetector(
-                              onTap: _pickDateTime,
-                              child: _buildMetaRow(
-                                '📅',
-                                'Date',
-                                DateFormat('EEEE, MMM d').format(_entryDate),
+                            Semantics(
+                              button: true,
+                              label: 'Edit date and time',
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _pickDateTime,
+                                child: _buildMetaRow(
+                                  '📅',
+                                  'Date',
+                                  DateFormat('EEEE, MMM d').format(_entryDate),
+                                ),
                               ),
                             ),
                             Divider(
                               height: 1,
                               color: AppTheme.getHairlineColor(brightness),
                             ),
-                            GestureDetector(
-                              onTap: _pickDateTime,
-                              child: _buildMetaRow(
-                                '🕙',
-                                'Time',
-                                DateFormat('HH:mm').format(_entryDate),
+                            Semantics(
+                              button: true,
+                              label: 'Edit time',
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _pickDateTime,
+                                child: _buildMetaRow(
+                                  '🕙',
+                                  'Time',
+                                  DateFormat('HH:mm').format(_entryDate),
+                                ),
                               ),
                             ),
                             Divider(
                               height: 1,
                               color: AppTheme.getHairlineColor(brightness),
                             ),
-                            GestureDetector(
-                              onTap: _editLocation,
-                              child: _buildMetaRow(
-                                '📍',
-                                'Location',
-                                _locationController.text.trim().isEmpty
-                                    ? 'Add location'
-                                    : _locationController.text.trim(),
+                            Semantics(
+                              button: true,
+                              label: 'Edit location',
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _editLocation,
+                                child: _buildMetaRow(
+                                  '📍',
+                                  'Location',
+                                  _locationController.text.trim().isEmpty
+                                      ? 'Add location'
+                                      : _locationController.text.trim(),
+                                ),
                               ),
                             ),
                           ],
@@ -765,23 +844,28 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                   children: [
                     IconButton(
                       icon: const Icon(Icons.mood_outlined),
+                      tooltip: 'Mood',
                       onPressed: () {},
                     ),
                     IconButton(
                       icon: const Icon(Icons.location_on_outlined),
+                      tooltip: 'Location',
                       onPressed: _editLocation,
                     ),
                     IconButton(
                       icon: const Icon(Icons.label_outlined),
+                      tooltip: 'Tags',
                       onPressed: _editTags,
                     ),
                     IconButton(
                       icon: const Icon(Icons.image_outlined),
+                      tooltip: 'Add photo',
                       onPressed: _pickImage,
                     ),
                     IconButton(
                       key: const Key('dictation-button'),
                       icon: Icon(_isListening ? Icons.mic : Icons.mic_none),
+                      tooltip: 'Dictate',
                       onPressed: _toggleDictation,
                     ),
                   ],
@@ -805,26 +889,42 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
         (key == 'tired' && _mood == '😴') ||
         (key == 'proud' && _mood == '🥳');
 
-    return GestureDetector(
-      onTap: () {
-        setState(() {
-          _mood = emoji;
-        });
-      },
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: isSelected
-              ? const Color(0xFFEFE9FF)
-              : AppTheme.getCardBackground(theme.brightness, 'lilac'),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected ? const Color(0xFF8B6CFF) : Colors.transparent,
-            width: 2,
+    return Semantics(
+      button: true,
+      label: 'Mood $key',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          setState(() {
+            _mood = emoji;
+          });
+        },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? const Color(0xFFEFE9FF)
+                    : AppTheme.getCardBackground(theme.brightness, 'lilac'),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: isSelected
+                      ? const Color(0xFF8B6CFF)
+                      : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              child: Center(
+                child: Text(emoji, style: const TextStyle(fontSize: 23)),
+              ),
+            ),
           ),
         ),
-        child: Center(child: Text(emoji, style: const TextStyle(fontSize: 23))),
       ),
     );
   }
@@ -851,9 +951,9 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
               safeGoogleFont(
                 'Quicksand',
                 fontSize: 14,
-                fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+                fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
                 fontStyle: isItalic ? FontStyle.italic : FontStyle.normal,
-                color: AppTheme.getMutedColor(brightness),
+                color: AppTheme.getHeadingColor(brightness),
               ).copyWith(
                 decoration: underline
                     ? TextDecoration.underline
@@ -869,37 +969,89 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
     final theme = Theme.of(context);
     final brightness = theme.brightness;
 
-    return GestureDetector(
-      onTap: () {
-        setState(() {
-          if (isSelected) {
-            _tags.remove(tag);
-          } else {
-            _tags.add(tag);
-          }
-        });
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? _getTagBg(tag)
-              : AppTheme.getChipColor(brightness),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? _getTagColor(tag) : Colors.transparent,
-            width: 2,
+    return Semantics(
+      button: true,
+      label: 'Tag $tag',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          setState(() {
+            if (isSelected) {
+              _tags.remove(tag);
+            } else {
+              _tags.add(tag);
+            }
+          });
+        },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? _getTagBg(tag)
+                    : AppTheme.getChipColor(brightness),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: isSelected ? _getTagColor(tag) : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              child: Text(
+                tag,
+                style: safeGoogleFont(
+                  'Quicksand',
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: isSelected
+                      ? _getTagColor(tag)
+                      : AppTheme.getMutedColor(brightness),
+                ),
+              ),
+            ),
           ),
         ),
-        child: Text(
-          tag,
-          style: safeGoogleFont(
-            'Quicksand',
-            fontSize: 13,
-            fontWeight: FontWeight.bold,
-            color: isSelected
-                ? _getTagColor(tag)
-                : AppTheme.getMutedColor(brightness),
+      ),
+    );
+  }
+
+  Widget _buildAddTagPill() {
+    final theme = Theme.of(context);
+    final brightness = theme.brightness;
+
+    return Semantics(
+      button: true,
+      label: 'Add tag',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _editTags,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppTheme.getCardBackground(brightness, 'lilac'),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: AppTheme.getHairlineColor(brightness),
+                ),
+              ),
+              child: Text(
+                '+ Add tag',
+                style: safeGoogleFont(
+                  'Quicksand',
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.getMutedColor(brightness),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -909,43 +1061,49 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
   Widget _buildMetaRow(dynamic icon, String title, String val) {
     final theme = Theme.of(context);
     final brightness = theme.brightness;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
-      child: Row(
-        children: [
-          if (icon is IconData)
-            Icon(icon, size: 18, color: AppTheme.getMutedColor(brightness))
-          else if (icon is String)
-            Text(icon, style: const TextStyle(fontSize: 17)),
-          const SizedBox(width: 12),
-          Flexible(
-            child: Text(
-              title,
-              overflow: TextOverflow.ellipsis,
-              style: safeGoogleFont(
-                'Quicksand',
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.getHeadingColor(brightness),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
+        child: Row(
+          children: [
+            if (icon is IconData)
+              Icon(icon, size: 18, color: AppTheme.getMutedColor(brightness))
+            else if (icon is String)
+              // Decorative: the adjacent title labels the row.
+              ExcludeSemantics(
+                child: Text(icon, style: const TextStyle(fontSize: 17)),
+              ),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                title,
+                overflow: TextOverflow.ellipsis,
+                style: safeGoogleFont(
+                  'Quicksand',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.getHeadingColor(brightness),
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            val,
-            style: safeGoogleFont(
-              'Quicksand',
-              fontSize: 13,
+            const SizedBox(width: 8),
+            Text(
+              val,
+              style: safeGoogleFont(
+                'Quicksand',
+                fontSize: 13,
+                color: AppTheme.getFaintColor(brightness),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.chevron_right,
+              size: 16,
               color: AppTheme.getFaintColor(brightness),
             ),
-          ),
-          const SizedBox(width: 4),
-          Icon(
-            Icons.chevron_right,
-            size: 16,
-            color: AppTheme.getFaintColor(brightness),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
