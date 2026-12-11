@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.9](https://github.com/Shir0o/diary/compare/v0.2.8...v0.2.9) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ui:** polish new entry compose copy, tag chip, and a11y ([#98](https://github.com/Shir0o/diary/issues/98)) ([92c85e3](https://github.com/Shir0o/diary/commit/92c85e3630855fab1824d492acd94a930df0a765))
+
 ## [0.2.8](https://github.com/Shir0o/diary/compare/v0.2.7...v0.2.8) (2026-12-08)
 
 
