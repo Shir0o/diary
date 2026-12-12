@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/diary_entry.dart';
+import '../models/mood.dart';
 import '../services/theme_service.dart';
 import '../config/app_theme.dart';
 import '../helpers/font_helper.dart';
@@ -71,25 +72,6 @@ class EntryDetailScreen extends StatelessWidget {
         return const Color(0xFFF6EDDC);
       default:
         return const Color(0xFFEFE9FF);
-    }
-  }
-
-  String _getMoodLabel(String mood) {
-    switch (mood) {
-      case '😊':
-        return 'Happy';
-      case '😌':
-        return 'Calm';
-      case '😍':
-        return 'Awed';
-      case '😔':
-        return 'Down';
-      case '😴':
-        return 'Tired';
-      case '🥳':
-        return 'Proud';
-      default:
-        return 'Good';
     }
   }
 
@@ -327,16 +309,19 @@ class EntryDetailScreen extends StatelessWidget {
                                   entry.mood,
                                   style: const TextStyle(fontSize: 14),
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  _getMoodLabel(entry.mood),
-                                  style: safeGoogleFont(
-                                    'Quicksand',
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppTheme.getMutedColor(brightness),
+                                if (MoodCatalog.labelFor(entry.mood) !=
+                                    null) ...[
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    MoodCatalog.labelFor(entry.mood)!,
+                                    style: safeGoogleFont(
+                                      'Quicksand',
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.getMutedColor(brightness),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                           ),

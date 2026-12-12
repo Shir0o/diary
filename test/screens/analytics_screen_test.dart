@@ -47,8 +47,26 @@ void main() {
     expect(find.text('Current Streak'), findsOneWidget);
     expect(find.text('3 days'), findsOneWidget); // Streak
     expect(find.text('Mood Distribution'), findsOneWidget);
-    expect(find.text('🚀'), findsOneWidget);
+    expect(find.text('🚀'), findsNWidgets(2)); // Average mood + mood bar
     expect(find.text('☕'), findsOneWidget);
+  });
+
+  testWidgets('does not invent a label for moods outside the catalog', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AnalyticsScreen(
+          entries: mockEntries,
+          referenceDate: DateTime(2026, 4, 24),
+          onBackPressed: () {},
+        ),
+      ),
+    );
+
+    expect(find.text('🚀'), findsNWidgets(2)); // Shown as its emoji only
+    expect(find.text('Good 🚀'), findsNothing);
+    expect(find.text('Good'), findsNothing);
   });
 
   testWidgets('AnalyticsScreen handles empty state', (
@@ -62,6 +80,6 @@ void main() {
 
     expect(find.text('0'), findsOneWidget);
     expect(find.text('0 days'), findsOneWidget);
-    expect(find.text('No data available'), findsOneWidget);
+    expect(find.text('No moods logged yet.'), findsOneWidget);
   });
 }
