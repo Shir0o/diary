@@ -11,6 +11,7 @@ void main() {
       title: 'Project Launch',
       content: 'Launching our brand new flutter diary application.',
       mood: '🚀',
+      location: 'Riverside Studio',
       tags: const ['work', 'flutter'],
     ),
     DiaryEntry(
@@ -50,6 +51,85 @@ void main() {
     // Should find the coffee entry
     expect(find.text('Relaxing coffee'), findsOneWidget);
     expect(find.text('Project Launch'), findsNothing);
+  });
+
+  testWidgets('EntrySearchDelegate matches entries by location', (
+    tester,
+  ) async {
+    final delegate = EntrySearchDelegate(entries);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showSearch(context: context, delegate: delegate),
+              child: const Text('Search'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+
+    delegate.query = 'riverside';
+    await tester.pump();
+
+    expect(find.text('Project Launch'), findsOneWidget);
+    expect(find.text('Relaxing coffee'), findsNothing);
+  });
+
+  testWidgets('EntrySearchDelegate matches entries by mood', (tester) async {
+    final delegate = EntrySearchDelegate(entries);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showSearch(context: context, delegate: delegate),
+              child: const Text('Search'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+
+    delegate.query = '☕';
+    await tester.pump();
+
+    expect(find.text('Relaxing coffee'), findsOneWidget);
+    expect(find.text('Project Launch'), findsNothing);
+  });
+
+  testWidgets('EntrySearchDelegate shows no-result state', (tester) async {
+    final delegate = EntrySearchDelegate(entries);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showSearch(context: context, delegate: delegate),
+              child: const Text('Search'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+
+    delegate.query = 'nothing matches this';
+    await tester.pump();
+
+    expect(find.text('No matching entries'), findsOneWidget);
   });
 
   testWidgets('EntrySearchDelegate renders advanced filter chips', (

@@ -22,6 +22,10 @@ class MockThemeService extends Mock implements ThemeService {}
 class MockDiaryEntryStore extends Mock implements DiaryEntryStore {}
 
 void main() {
+  setUpAll(() {
+    registerFallbackValue(ThemeMode.system);
+  });
+
   late MockGoogleSignIn mockGoogleSignIn;
   late MockGoogleSignInAccount mockAccount;
   late MockSecurityService mockSecurityService;
@@ -71,6 +75,7 @@ void main() {
     ).thenAnswer((_) async => {});
 
     when(() => mockThemeService.themeMode).thenReturn(ThemeMode.system);
+    when(() => mockThemeService.setThemeMode(any())).thenAnswer((_) async {});
     when(() => mockThemeService.addListener(any())).thenReturn(null);
     when(() => mockThemeService.removeListener(any())).thenReturn(null);
     when(() => mockEntryStore.close()).thenAnswer((_) async => {});
@@ -179,5 +184,48 @@ void main() {
     expect(find.byType(DropdownButton<ThemeModeOption>), findsOneWidget);
     // Check for Retention Period dropdown is hidden now
     expect(find.byType(DropdownButton<int>), findsNothing);
+  });
+
+  testWidgets('Selecting an appearance mode updates the theme service', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    await tester.pumpWidget(createWidgetUnderTest());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(DropdownButton<ThemeModeOption>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dark').last);
+    await tester.pumpAndSettle();
+
+    verify(() => mockThemeService.setThemeMode(ThemeMode.dark)).called(1);
+  });
+
+  testWidgets('Sync now reports sync status and failure', (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    authService = AuthService(
+      googleSignIn: mockGoogleSignIn,
+      initialUser: mockAccount,
+    );
+
+    await tester.pumpWidget(createWidgetUnderTest());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Never'), findsOneWidget);
+
+    // DriveService builds its own HTTP client, so an unstubbed mock account
+    // fails authentication here; that exercises the sync failure path.
+    await tester.tap(find.text('Sync now'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Sync failed:'), findsOneWidget);
+    expect(find.text('Sync now'), findsOneWidget);
+    expect(find.text('Syncing…'), findsNothing);
   });
 }

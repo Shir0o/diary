@@ -3,6 +3,9 @@ import 'package:diary/data/in_memory_diary_entry_store.dart';
 import 'package:diary/main.dart';
 import 'package:diary/models/diary_entry.dart';
 import 'package:diary/screens/calendar_screen.dart';
+import 'package:diary/screens/info_screen.dart';
+import 'package:diary/screens/media_screen.dart';
+import 'package:diary/screens/settings_screen.dart';
 import 'package:diary/services/auth_service.dart';
 import 'package:diary/services/security_service.dart';
 import 'package:diary/services/theme_service.dart';
@@ -97,6 +100,61 @@ void main() {
       themeService: mockThemeService,
     );
   }
+
+  testWidgets('drawer navigates to Media and back to Timeline', (tester) async {
+    await tester.pumpWidget(createApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Media').last);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MediaScreen), findsOneWidget);
+    expect(find.text('No media yet'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Diary'), findsOneWidget);
+  });
+
+  testWidgets('drawer navigates to Help and About screens', (tester) async {
+    await tester.pumpWidget(createApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Help').last);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(InfoScreen), findsOneWidget);
+    expect(find.text('Help'), findsOneWidget);
+    expect(find.text('Writing entries'), findsOneWidget);
+
+    // Help and About return to Settings, not Timeline (see main.dart).
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+
+    // Back out of Settings to Timeline so the drawer is reachable again.
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('Diary'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('About').last);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(InfoScreen), findsOneWidget);
+    expect(find.text('About'), findsOneWidget);
+    expect(find.text('Privacy Declaration'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+  });
 
   testWidgets('menu button opens the main drawer', (tester) async {
     await tester.pumpWidget(createApp());

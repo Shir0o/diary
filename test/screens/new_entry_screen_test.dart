@@ -755,4 +755,155 @@ void main() {
       expect(controller.text, 'Hello world of coding!');
     },
   );
+
+  testWidgets('Selecting a mood saves it with the entry', (
+    WidgetTester tester,
+  ) async {
+    DiaryEntry? savedEntry;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return TextButton(
+              onPressed: () async {
+                savedEntry = await Navigator.of(
+                  context,
+                ).push<DiaryEntry>(NewEntryScreen.route());
+              },
+              child: const Text('Open'),
+            );
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, 'Moody entry');
+    await tester.tap(find.text('😊'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(savedEntry, isNotNull);
+    expect(savedEntry!.mood, '😊');
+  });
+
+  testWidgets('Editing date and time updates the saved entry', (
+    WidgetTester tester,
+  ) async {
+    DiaryEntry? savedEntry;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return TextButton(
+              onPressed: () async {
+                savedEntry = await Navigator.of(context).push<DiaryEntry>(
+                  MaterialPageRoute(
+                    builder: (context) => NewEntryScreen(
+                      initialDate: DateTime(2026, 4, 24, 10, 0),
+                    ),
+                  ),
+                );
+              },
+              child: const Text('Open'),
+            );
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Friday, Apr 24'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Friday, Apr 24'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('15'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    // Time picker opens after the date picker; accepting keeps 10:00.
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Wednesday, Apr 15'), findsOneWidget);
+    expect(find.text('10:00'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'Date changed');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(savedEntry, isNotNull);
+    expect(savedEntry!.date, DateTime(2026, 4, 15, 10, 0));
+  });
+
+  testWidgets('Save derives the title from the first line of content', (
+    WidgetTester tester,
+  ) async {
+    DiaryEntry? savedEntry;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return TextButton(
+              onPressed: () async {
+                savedEntry = await Navigator.of(
+                  context,
+                ).push<DiaryEntry>(NewEntryScreen.route());
+              },
+              child: const Text('Open'),
+            );
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'First line title\nSecond line body',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(savedEntry, isNotNull);
+    expect(savedEntry!.title, 'First line title');
+    expect(savedEntry!.content, 'First line title\nSecond line body');
+  });
+
+  testWidgets('Dictation start failure shows an error snackbar', (
+    WidgetTester tester,
+  ) async {
+    final mockSpeechService = MockSpeechService();
+    when(() => mockSpeechService.isListening).thenReturn(false);
+    when(() => mockSpeechService.isAvailable).thenReturn(true);
+    when(
+      () => mockSpeechService.startListening(
+        onResult: any(named: 'onResult'),
+        onError: any(named: 'onError'),
+        onStatusChange: any(named: 'onStatusChange'),
+        onSoundLevelChange: any(named: 'onSoundLevelChange'),
+      ),
+    ).thenThrow(Exception('microphone unavailable'));
+
+    await tester.pumpWidget(
+      MaterialApp(home: NewEntryScreen(speechService: mockSpeechService)),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('dictation-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Failed to start dictation:'), findsOneWidget);
+  });
 }
