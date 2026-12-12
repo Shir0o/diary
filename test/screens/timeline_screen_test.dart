@@ -7,11 +7,38 @@ void main() {
   testWidgets('TimelineScreen should render entries and FAB', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: TimelineScreen()));
+    final entry = DiaryEntry(
+      id: 'today',
+      date: DateTime.now(),
+      title: 'A test entry',
+      content: 'A test entry.',
+      mood: '🙂',
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: TimelineScreen(entries: [entry])),
+    );
 
     expect(find.text('Diary'), findsOneWidget);
-    // Initially should show our mock entries
-    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('A test entry'), findsOneWidget);
+  });
+
+  testWidgets('TimelineScreen shows the empty state without demo entries', (
+    WidgetTester tester,
+  ) async {
+    var addTapped = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TimelineScreen(
+          entries: const [],
+          onAddEntry: () => addTapped = true,
+        ),
+      ),
+    );
+
+    expect(find.text('Your Diary is Empty'), findsOneWidget);
+    expect(find.text('Write First Entry'), findsOneWidget);
+    await tester.tap(find.text('Write First Entry'));
+    expect(addTapped, isTrue);
   });
 
   testWidgets('TimelineScreen should support swipe-to-delete', (
