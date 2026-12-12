@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../helpers/font_helper.dart';
 import '../models/diary_entry.dart';
+import '../models/search_filters.dart';
 
 class EntrySearchDelegate extends SearchDelegate<DiaryEntry?> {
   final List<DiaryEntry> entries;
@@ -14,17 +15,21 @@ class EntrySearchDelegate extends SearchDelegate<DiaryEntry?> {
 
   EntrySearchDelegate(this.entries);
 
+  SearchFilters get _filters => SearchFilters(
+    query: query,
+    mood: _selectedMood,
+    tag: _selectedTag,
+    dateRange: _selectedDateRange,
+    hasImagesOnly: _hasImagesOnly,
+  );
+
   @override
   String get searchFieldLabel => 'Search diary entries';
 
   @override
   List<Widget>? buildActions(BuildContext context) {
     return [
-      if (query.isNotEmpty ||
-          _selectedMood != null ||
-          _selectedTag != null ||
-          _selectedDateRange != null ||
-          _hasImagesOnly)
+      if (_filters.isActive)
         IconButton(
           icon: const Icon(Icons.clear),
           onPressed: () {
@@ -263,50 +268,7 @@ class EntrySearchDelegate extends SearchDelegate<DiaryEntry?> {
   }
 
   Widget _buildEntryList(BuildContext context) {
-    final normalizedQuery = query.trim().toLowerCase();
-
-    final results = entries.where((entry) {
-      // 1. Text Search query
-      final matchesQuery =
-          query.isEmpty ||
-          entry.title.toLowerCase().contains(normalizedQuery) ||
-          entry.content.toLowerCase().contains(normalizedQuery) ||
-          (entry.location?.toLowerCase().contains(normalizedQuery) ?? false) ||
-          entry.mood.contains(query.trim()) ||
-          entry.tags.any((tag) => tag.toLowerCase().contains(normalizedQuery));
-
-      if (!matchesQuery) {
-        return false;
-      }
-
-      // 2. Mood Filter
-      if (_selectedMood != null && entry.mood != _selectedMood) {
-        return false;
-      }
-
-      // 3. Tag Filter
-      if (_selectedTag != null && !entry.tags.contains(_selectedTag)) {
-        return false;
-      }
-
-      // 4. Date Range Filter
-      if (_selectedDateRange != null) {
-        final date = DateTime(
-          entry.date.year,
-          entry.date.month,
-          entry.date.day,
-        );
-        if (date.isBefore(_selectedDateRange!.start) ||
-            date.isAfter(_selectedDateRange!.end)) {
-          return false;
-        }
-      }
-
-      // 5. Media Filter
-      if (_hasImagesOnly && entry.imageUrls.isEmpty) return false;
-
-      return true;
-    }).toList();
+    final results = _filters.apply(entries);
 
     final colorScheme = Theme.of(context).colorScheme;
     final subtleColor = colorScheme.onSurface.withValues(alpha: 0.6);
