@@ -39,49 +39,7 @@ class TimelineScreen extends StatefulWidget {
 }
 
 class _TimelineScreenState extends State<TimelineScreen> {
-  static final List<DiaryEntry> _defaultEntries = [
-    DiaryEntry(
-      id: 'launch',
-      date: DateTime.now(),
-      title: 'Launch day, finally 🎉',
-      content:
-          'Shipped the release after weeks of heads-down work. The team celebrated quietly over coffee.',
-      mood: '🚀',
-      location: 'Home Office',
-      tags: ['work'],
-      imageUrls: ['photo.jpg'],
-    ),
-    DiaryEntry(
-      id: 'evening',
-      date: DateTime.now().subtract(const Duration(days: 1)),
-      title: 'A quiet evening in 🌧️',
-      content:
-          'Read a few chapters of that sci-fi novel and made herbal tea. Rain against the window all night.',
-      mood: '📖',
-      tags: ['reading'],
-    ),
-    DiaryEntry(
-      id: 'coffee',
-      date: DateTime.now().subtract(const Duration(days: 4)),
-      title: 'Coffee with Sarah ☕',
-      content: 'Two hours flew by talking about the trip.',
-      mood: '☕',
-      location: 'Blue Bottle',
-      tags: ['friends'],
-    ),
-    DiaryEntry(
-      id: 'hike',
-      date: DateTime.now().subtract(const Duration(days: 6)),
-      title: 'Sunrise hike ⛰️',
-      content: 'Up before dawn for the ridge trail.',
-      mood: '⛰️',
-      location: 'Eagle Ridge',
-      tags: ['outdoors'],
-      imageUrls: ['photo.jpg'],
-    ),
-  ];
-
-  List<DiaryEntry> get _entries => widget.entries ?? _defaultEntries;
+  List<DiaryEntry> get _entries => widget.entries ?? const [];
 
   @override
   Widget build(BuildContext context) {
