@@ -353,6 +353,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   Positioned(
                     bottom: 6,
                     child: Container(
+                      key: Key(
+                        'calendar-entry-indicator-${date.year}-'
+                        '${date.month}-${date.day}',
+                      ),
                       width: 5,
                       height: 5,
                       decoration: BoxDecoration(
