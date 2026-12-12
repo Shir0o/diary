@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/Shir0o/diary/compare/v0.2.10...v0.3.0) (2026-12-12)
+
+
+### Features
+
+* **analytics:** data-driven ranges, insights, and weekly activity (closes [#13](https://github.com/Shir0o/diary/issues/13)) ([#104](https://github.com/Shir0o/diary/issues/104)) ([b7657a4](https://github.com/Shir0o/diary/commit/b7657a4287697fef748cfb1e54258262de38808d))
+
 ## [0.2.10](https://github.com/Shir0o/diary/compare/v0.2.9...v0.2.10) (2026-12-12)
 
 
