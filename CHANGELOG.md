@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/Shir0o/diary/compare/v0.3.0...v0.4.0) (2026-12-12)
+
+
+### Features
+
+* **media:** render local attachments and open entries from the media grid ([#107](https://github.com/Shir0o/diary/issues/107)) ([ca0faaa](https://github.com/Shir0o/diary/commit/ca0faaacb18fe55618a01dc410bd59723b541651)), closes [#7](https://github.com/Shir0o/diary/issues/7)
+
 ## [0.3.0](https://github.com/Shir0o/diary/compare/v0.2.10...v0.3.0) (2026-12-12)
 
 
