@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:diary/models/diary_entry.dart';
 import 'package:diary/screens/media_screen.dart';
+import 'package:diary/screens/timeline_screen.dart';
 import 'package:diary/widgets/skeleton_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,7 +71,11 @@ void main() {
 
     await tester.pumpWidget(
       wrap(
-        MediaScreen(entries: const [], onBackPressed: () => backPressed = true),
+        MediaScreen(
+          entries: const [],
+          onBackPressed: () => backPressed = true,
+          onEntryTap: (_) {},
+        ),
       ),
     );
 
@@ -100,7 +105,9 @@ void main() {
     );
 
     await tester.pumpWidget(
-      wrap(MediaScreen(entries: [entry], onBackPressed: () {})),
+      wrap(
+        MediaScreen(entries: [entry], onBackPressed: () {}, onEntryTap: (_) {}),
+      ),
     );
 
     expect(find.text('No media yet'), findsOneWidget);
@@ -126,19 +133,141 @@ void main() {
     );
 
     await tester.pumpWidget(
-      wrap(MediaScreen(entries: [entry], onBackPressed: () {})),
+      wrap(
+        MediaScreen(entries: [entry], onBackPressed: () {}, onEntryTap: (_) {}),
+      ),
     );
     await tester.pumpAndSettle();
 
     expect(find.byType(GridTile), findsOneWidget);
     expect(find.text('Beach day'), findsOneWidget);
     expect(find.text('No media yet'), findsNothing);
+
+    final image = tester.widget<Image>(find.byType(Image));
+    expect(image.image, isA<NetworkImage>());
+  });
+
+  testWidgets(
+    'MediaScreen renders a locally stored attachment with FileImage',
+    (tester) async {
+      final file = await tester.runAsync(() async {
+        final directory = await Directory.systemTemp.createTemp(
+          'diary_media_test',
+        );
+        addTearDown(() => directory.delete(recursive: true));
+        final created = File('${directory.path}/local.png');
+        await created.writeAsBytes(_transparentPng);
+        return created;
+      });
+
+      final entry = DiaryEntry(
+        id: '1',
+        date: DateTime(2026, 4, 24),
+        title: 'Local snap',
+        content: 'Taken on device.',
+        mood: '📷',
+        imageUrls: [file!.path],
+      );
+
+      await tester.pumpWidget(
+        wrap(
+          MediaScreen(
+            entries: [entry],
+            onBackPressed: () {},
+            onEntryTap: (_) {},
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+
+      final image = tester.widget<Image>(find.byType(Image));
+      expect(image.image, isA<FileImage>());
+      expect((image.image as FileImage).file.path, file.path);
+    },
+  );
+
+  testWidgets(
+    'MediaScreen falls back to the striped placeholder for a missing file',
+    (tester) async {
+      final entry = DiaryEntry(
+        id: '1',
+        date: DateTime(2026, 4, 24),
+        title: 'Gone',
+        content: 'File was removed.',
+        mood: '📷',
+        imageUrls: const ['/does/not/exist.png'],
+      );
+
+      await tester.pumpWidget(
+        wrap(
+          MediaScreen(
+            entries: [entry],
+            onBackPressed: () {},
+            onEntryTap: (_) {},
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is CustomPaint && widget.painter is DiagonalStripesPainter,
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('MediaScreen opens the owning entry when a tile is tapped', (
+    tester,
+  ) async {
+    debugNetworkImageHttpClientProvider = () => _FakeHttpClient();
+    addTearDown(() => debugNetworkImageHttpClientProvider = null);
+
+    final entry = DiaryEntry(
+      id: '1',
+      date: DateTime(2026, 4, 24),
+      title: 'Beach day',
+      content: 'Sun and sand.',
+      mood: '😊',
+      imageUrls: const ['https://example.com/beach.png'],
+    );
+    DiaryEntry? opened;
+
+    await tester.pumpWidget(
+      wrap(
+        MediaScreen(
+          entries: [entry],
+          onBackPressed: () {},
+          onEntryTap: (tapped) => opened = tapped,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(GridTile));
+    await tester.pump();
+
+    expect(opened?.id, entry.id);
   });
 
   testWidgets('MediaScreen shows the skeleton while loading', (tester) async {
     await tester.pumpWidget(
       wrap(
-        MediaScreen(entries: const [], onBackPressed: () {}, isLoading: true),
+        MediaScreen(
+          entries: const [],
+          onBackPressed: () {},
+          onEntryTap: (_) {},
+          isLoading: true,
+        ),
       ),
     );
 

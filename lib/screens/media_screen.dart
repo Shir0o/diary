@@ -1,18 +1,23 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../helpers/font_helper.dart';
 import '../models/diary_entry.dart';
 import '../widgets/skeleton_loader.dart';
+import 'timeline_screen.dart'; // To reuse DiagonalStripesPainter
 
 class MediaScreen extends StatelessWidget {
   final List<DiaryEntry> entries;
   final VoidCallback onBackPressed;
+  final ValueChanged<DiaryEntry> onEntryTap;
   final bool isLoading;
 
   const MediaScreen({
     super.key,
     required this.entries,
     required this.onBackPressed,
+    required this.onEntryTap,
     this.isLoading = false,
   });
 
@@ -60,21 +65,46 @@ class MediaScreen extends StatelessWidget {
                 final item = mediaItems[index];
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: GridTile(
-                    footer: GridTileBar(
-                      backgroundColor: Colors.black54,
-                      title: Text(
-                        item.entry.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                  child: GestureDetector(
+                    onTap: () => onEntryTap(item.entry),
+                    child: GridTile(
+                      footer: GridTileBar(
+                        backgroundColor: Colors.black54,
+                        title: Text(
+                          item.entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
+                      child: _buildAttachment(item.imageUrl),
                     ),
-                    child: Image.network(item.imageUrl, fit: BoxFit.cover),
                   ),
                 );
               },
             ),
     );
+  }
+
+  Widget _buildAttachment(String imageUrl) {
+    Widget placeholder() => CustomPaint(
+      painter: DiagonalStripesPainter(
+        color1: const Color(0xFFE7E0F7),
+        color2: const Color(0xFFEFE9FB),
+        stripeWidth: 8,
+      ),
+    );
+
+    return imageUrl.startsWith('http')
+        ? Image.network(
+            imageUrl,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => placeholder(),
+          )
+        : Image.file(
+            File(imageUrl),
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => placeholder(),
+          );
   }
 }
 
