@@ -669,6 +669,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         isLoading: isLoading,
         entries: _entries.where((e) => !e.isDeleted).toList(),
         onBackPressed: _goBackToTimeline,
+        onEntryTap: _showEntryDetail,
       ),
       _MainScreen.analytics => AnalyticsScreen(
         themeService: widget.themeService,

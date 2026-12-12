@@ -285,6 +285,7 @@ void main() {
             isLoading: true,
             entries: const [],
             onBackPressed: () {},
+            onEntryTap: (_) {},
           ),
         ),
       );
