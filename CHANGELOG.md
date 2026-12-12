@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.10](https://github.com/Shir0o/diary/compare/v0.2.9...v0.2.10) (2026-12-12)
+
+
+### Bug Fixes
+
+* **diary:** stop rendering demo entries in production ([#100](https://github.com/Shir0o/diary/issues/100)) ([60006a8](https://github.com/Shir0o/diary/commit/60006a8086e84300e4c00daeaf9c2a6e4f2b560f))
+
 ## [0.2.9](https://github.com/Shir0o/diary/compare/v0.2.8...v0.2.9) (2026-12-11)
 
 
