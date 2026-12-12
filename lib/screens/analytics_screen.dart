@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/diary_entry.dart';
+import '../models/mood.dart';
 import '../services/theme_service.dart';
 import '../config/app_theme.dart';
 import '../helpers/font_helper.dart';
@@ -33,21 +34,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   /// label and value start to truncate.
   static const double _minStatTileWidth = 130;
 
-  String _selectedRange = 'All Time';
+  AnalyticsRange _selectedRange = AnalyticsRange.allTime;
 
-  List<DiaryEntry> get _filteredEntries {
-    if (_selectedRange == 'All Time') return widget.entries;
-
-    final now = widget.referenceDate ?? DateTime.now();
-    final cutoff = switch (_selectedRange) {
-      '7 Days' => now.subtract(const Duration(days: 7)),
-      '30 Days' => now.subtract(const Duration(days: 30)),
-      '90 Days' => now.subtract(const Duration(days: 90)),
-      _ => now,
-    };
-
-    return widget.entries.where((e) => e.date.isAfter(cutoff)).toList();
-  }
+  List<DiaryEntry> get _filteredEntries =>
+      _selectedRange.filter(widget.entries, relativeTo: widget.referenceDate);
 
   int _calculateTotalWords(List<DiaryEntry> entries) {
     return entries.fold<int>(0, (sum, entry) {
@@ -75,25 +65,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     return bestMood;
   }
 
-  String _getMoodLabel(String mood) {
-    switch (mood) {
-      case '😊':
-        return 'Happy';
-      case '😌':
-        return 'Calm';
-      case '😍':
-        return 'Love';
-      case '😔':
-        return 'Down';
-      case '😴':
-        return 'Tired';
-      case '🥳':
-        return 'Proud';
-      default:
-        return 'Good';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -114,9 +85,19 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
     final totalWords = _calculateTotalWords(filtered);
     final avgMood = _calculateAverageMood(filtered);
+    final avgMoodLabel = MoodCatalog.labelFor(avgMood);
 
     final moodDist = AnalyticsHelper.calculateMoodDistribution(filtered);
     final tagDist = AnalyticsHelper.calculateTagDistribution(filtered);
+    final weeklyActivity = AnalyticsHelper.getWeeklyActivity(
+      filtered,
+      relativeTo: widget.referenceDate,
+    );
+    final insight = AnalyticsHelper.describeInsight(
+      widget.entries,
+      range: _selectedRange,
+      relativeTo: widget.referenceDate,
+    );
 
     return Scaffold(
       backgroundColor: bgGradient.colors.first,
@@ -196,17 +177,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                           _buildRangeSelector(brightness, palette),
                           const SizedBox(height: 8),
 
-                          // Highlights section
-                          Text(
-                            "HIGHLIGHTS",
-                            style: safeGoogleFont(
-                              'Space Mono',
-                              color: AppTheme.getFaintColor(brightness),
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
+                          _buildSectionHeader('HIGHLIGHTS', brightness),
                           const SizedBox(height: 6),
                           _buildHighlightsCard(
                             brightness,
@@ -215,40 +186,20 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                             totalWords,
                             streak,
                             avgMood,
+                            avgMoodLabel,
                           ),
                           const SizedBox(height: 12),
 
-                          // Mood Distribution Section
-                          Text(
-                            "Mood Distribution",
-                            style: safeGoogleFont(
-                              'Space Mono',
-                              color: AppTheme.getFaintColor(brightness),
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
+                          _buildSectionHeader('Mood Distribution', brightness),
                           const SizedBox(height: 6),
                           _buildMoodDistributionCard(
                             brightness,
                             palette,
                             moodDist,
-                            totalEntries,
                           ),
                           const SizedBox(height: 12),
 
-                          // Popular Tags Section
-                          Text(
-                            "POPULAR TAGS",
-                            style: safeGoogleFont(
-                              'Space Mono',
-                              color: AppTheme.getFaintColor(brightness),
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
+                          _buildSectionHeader('POPULAR TAGS', brightness),
                           const SizedBox(height: 6),
                           _buildPopularTagsCard(
                             brightness,
@@ -256,6 +207,20 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                             tagDist,
                             totalEntries,
                           ),
+                          const SizedBox(height: 12),
+
+                          _buildSectionHeader('Weekly Activity', brightness),
+                          const SizedBox(height: 6),
+                          _buildWeeklyActivityCard(
+                            brightness,
+                            palette,
+                            weeklyActivity,
+                          ),
+                          const SizedBox(height: 12),
+
+                          _buildSectionHeader('Insight', brightness),
+                          const SizedBox(height: 6),
+                          _buildInsightCard(brightness, palette, insight),
                           const SizedBox(height: 16),
                         ],
                       ),
@@ -283,11 +248,24 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
   }
 
+  Widget _buildSectionHeader(String title, Brightness brightness) {
+    return Text(
+      title,
+      style: safeGoogleFont(
+        'Space Mono',
+        color: AppTheme.getFaintColor(brightness),
+        fontSize: 12,
+        fontWeight: FontWeight.bold,
+        letterSpacing: 0.5,
+      ),
+    );
+  }
+
   Widget _buildRangeSelector(Brightness brightness, String palette) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        children: ['7 Days', '30 Days', '90 Days', 'All Time'].map((range) {
+        children: AnalyticsRange.values.map((range) {
           final isSelected = _selectedRange == range;
           return Padding(
             padding: const EdgeInsets.only(right: 8),
@@ -325,7 +303,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                         ),
                 ),
                 child: Text(
-                  range,
+                  range.label,
                   style: safeGoogleFont(
                     'Quicksand',
                     fontSize: 13,
@@ -350,6 +328,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     int totalWords,
     int streak,
     String avgMood,
+    String? avgMoodLabel,
   ) {
     return Container(
       padding: const EdgeInsets.all(20),
@@ -389,7 +368,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             _buildStatItem(
               brightness,
               'Average mood',
-              '${_getMoodLabel(avgMood)} $avgMood',
+              avgMoodLabel == null ? avgMood : '$avgMoodLabel $avgMood',
               '🎭',
             ),
           ];
@@ -478,15 +457,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     Brightness brightness,
     String palette,
     Map<String, int> moodDist,
-    int total,
   ) {
     final themePrimary = AppTheme.getPrimaryColor(palette);
-    final activeMoods = moodDist.keys
-        .where((k) => (moodDist[k] ?? 0) > 0)
-        .toList();
-    final moods = activeMoods.isNotEmpty
-        ? activeMoods
-        : ['😊', '😌', '😍', '😔', '😴', '🥳'];
+    final moods = moodDist.keys.where((k) => (moodDist[k] ?? 0) > 0).toList();
+    final total = moodDist.values.fold<int>(0, (sum, count) => sum + count);
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -502,17 +476,20 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         ],
         border: Border.all(color: AppTheme.getHairlineColor(brightness)),
       ),
-      child: total == 0
+      child: moods.isEmpty
           ? Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
               child: Center(
                 child: Text(
-                  'No data available',
+                  _selectedRange.periodLabel == null
+                      ? 'No moods logged yet.'
+                      : 'No moods logged ${_selectedRange.periodLabel}.',
                   style: safeGoogleFont(
                     'Quicksand',
                     fontSize: 13,
                     color: AppTheme.getFaintColor(brightness),
                   ),
+                  textAlign: TextAlign.center,
                 ),
               ),
             )
@@ -565,6 +542,138 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
   }
 
+  Widget _buildWeeklyActivityCard(
+    Brightness brightness,
+    String palette,
+    List<DayActivity> activity,
+  ) {
+    final total = activity.fold<int>(0, (sum, day) => sum + day.count);
+    final maxCount = activity.fold<int>(
+      0,
+      (max, day) => day.count > max ? day.count : max,
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppTheme.getCardBackground(brightness, palette),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 15,
+            offset: const Offset(0, 6),
+          ),
+        ],
+        border: Border.all(color: AppTheme.getHairlineColor(brightness)),
+      ),
+      child: total == 0
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: Text(
+                  'No entries in the last 7 days.',
+                  style: safeGoogleFont(
+                    'Quicksand',
+                    fontSize: 13,
+                    color: AppTheme.getFaintColor(brightness),
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          : SizedBox(
+              height: 130,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: activity.map((day) {
+                  final ratio = maxCount == 0 ? 0.0 : day.count / maxCount;
+                  final weekdayName = weekdayNames[day.date.weekday - 1];
+                  return Semantics(
+                    label:
+                        '$weekdayName: ${day.count} '
+                        '${day.count == 1 ? 'entry' : 'entries'}',
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Container(
+                          width: 22,
+                          height: 8 + 80 * ratio,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                AppTheme.getPrimaryColor(palette),
+                                AppTheme.getSecondaryColor(palette),
+                              ],
+                              begin: Alignment.bottomCenter,
+                              end: Alignment.topCenter,
+                            ),
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(8),
+                              bottom: Radius.circular(4),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          weekdayName.substring(0, 1),
+                          style: safeGoogleFont(
+                            'Space Mono',
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.getFaintColor(brightness),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildInsightCard(
+    Brightness brightness,
+    String palette,
+    String insight,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppTheme.getCardBackground(brightness, palette),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 15,
+            offset: const Offset(0, 6),
+          ),
+        ],
+        border: Border.all(color: AppTheme.getHairlineColor(brightness)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('💡', style: TextStyle(fontSize: 20)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              insight,
+              style: safeGoogleFont(
+                'Quicksand',
+                fontSize: 13.5,
+                height: 1.4,
+                color: AppTheme.getMutedColor(brightness),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPopularTagsCard(
     Brightness brightness,
     String palette,
@@ -584,11 +693,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         ),
         child: Center(
           child: Text(
-            'No tags found yet.',
+            _selectedRange.periodLabel == null
+                ? 'No tags yet. Add tags to an entry to see them here.'
+                : 'No tags on entries ${_selectedRange.periodLabel}.',
             style: safeGoogleFont(
               'Quicksand',
               color: AppTheme.getFaintColor(brightness),
             ),
+            textAlign: TextAlign.center,
           ),
         ),
       );
