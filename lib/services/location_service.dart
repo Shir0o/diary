@@ -13,7 +13,7 @@ abstract class LocationService {
 
 class GeolocatorLocationService implements LocationService {
   static const String _userAgent =
-      'DiaryAppPersonalProject-twang-v1.0/1.0 (shir0o-diary-project@twang-personal.net)';
+      'DiaryApp/1.0 (+https://github.com/Shir0o/diary)';
 
   final HttpClient _httpClient;
 
@@ -26,8 +26,8 @@ class GeolocatorLocationService implements LocationService {
       final permission = await Geolocator.checkPermission();
       return permission == LocationPermission.always ||
           permission == LocationPermission.whileInUse;
-    } catch (e) {
-      debugPrint('Error checking location permission: $e');
+    } catch (_) {
+      debugPrint('Location permission check failed.');
       return false;
     }
   }
@@ -41,8 +41,8 @@ class GeolocatorLocationService implements LocationService {
       }
       return permission == LocationPermission.always ||
           permission == LocationPermission.whileInUse;
-    } catch (e) {
-      debugPrint('Error requesting location permission: $e');
+    } catch (_) {
+      debugPrint('Location permission request failed.');
       return false;
     }
   }
@@ -70,8 +70,8 @@ class GeolocatorLocationService implements LocationService {
       );
 
       return await reverseGeocode(position.latitude, position.longitude);
-    } catch (e) {
-      debugPrint('Error getting current location: $e');
+    } catch (_) {
+      debugPrint('Error getting current location.');
       return null;
     }
   }
@@ -122,8 +122,8 @@ class GeolocatorLocationService implements LocationService {
           return displayName.trim();
         }
       }
-    } catch (e) {
-      debugPrint('Error in reverse geocoding: $e');
+    } catch (_) {
+      debugPrint('Reverse geocoding failed.');
     }
     // Fallback coordinates string
     return '${latitude.toStringAsFixed(4)}, ${longitude.toStringAsFixed(4)}';
@@ -155,8 +155,8 @@ class GeolocatorLocationService implements LocationService {
             .where((name) => name.isNotEmpty)
             .toList();
       }
-    } catch (e) {
-      debugPrint('Error getting address suggestions: $e');
+    } catch (_) {
+      debugPrint('Address suggestion lookup failed.');
     }
     return const [];
   }

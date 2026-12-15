@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data/diary_entry_store.dart';
 import 'data/sqlite_diary_entry_store.dart';
@@ -26,6 +27,7 @@ import 'config/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  GoogleFonts.config.allowRuntimeFetching = false;
   await dotenv.load(fileName: '.env', isOptional: true);
 
   final authService = AuthService();
@@ -149,14 +151,14 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     _autoSyncTimer?.cancel();
     _autoSyncTimer = Timer(const Duration(seconds: 5), () async {
       final prefs = await SharedPreferences.getInstance();
-      final autoSync = prefs.getBool('auto_sync') ?? true;
+      final autoSync = prefs.getBool('auto_sync') ?? false;
       final isSignedIn = widget.authService.currentUser != null;
       if (autoSync && isSignedIn) {
         try {
           await widget.authService.driveService.sync(widget.entryStore);
           await _loadEntries();
-        } catch (e) {
-          debugPrint('Auto-sync failed: $e');
+        } catch (_) {
+          debugPrint('Auto-sync failed.');
         }
       }
     });
@@ -164,14 +166,14 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
   Future<void> _triggerImmediateSync() async {
     final prefs = await SharedPreferences.getInstance();
-    final autoSync = prefs.getBool('auto_sync') ?? true;
+    final autoSync = prefs.getBool('auto_sync') ?? false;
     final isSignedIn = widget.authService.currentUser != null;
     if (autoSync && isSignedIn) {
       try {
         await widget.authService.driveService.sync(widget.entryStore);
         await _loadEntries();
-      } catch (e) {
-        debugPrint('Immediate sync failed: $e');
+      } catch (_) {
+        debugPrint('Immediate sync failed.');
       }
     }
   }
@@ -341,11 +343,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
           onPressed: () async {
             try {
               await onUndo();
-            } catch (e) {
+            } catch (_) {
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Failed to undo action: $e'),
+                  const SnackBar(
+                    content: Text('Failed to undo action. Please try again.'),
                     behavior: SnackBarBehavior.floating,
                   ),
                 );
@@ -625,11 +627,13 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
             try {
               await widget.authService.driveService.sync(widget.entryStore);
               await _loadEntries();
-            } catch (e) {
+            } catch (_) {
               if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: Text('Sync failed: $e'),
+                  content: const Text(
+                    'Sync failed: Please check your connection and sign-in status.',
+                  ),
                   backgroundColor: Theme.of(context).colorScheme.error,
                   behavior: SnackBarBehavior.floating,
                 ),

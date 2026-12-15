@@ -11,6 +11,8 @@ TextStyle safeGoogleFont(
   FontStyle? fontStyle,
   double? letterSpacing,
 }) {
+  GoogleFonts.config.allowRuntimeFetching = false;
+
   final bool isTest =
       RegExp(r'_test.dart$').hasMatch(Platform.script.path) ||
       Platform.environment.containsKey('FLUTTER_TEST');
