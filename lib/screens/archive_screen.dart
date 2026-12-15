@@ -38,6 +38,7 @@ class ArchiveScreen extends StatelessWidget {
         elevation: 0,
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: colorScheme.onSurface),
+          tooltip: 'Back',
           onPressed: onBackPressed,
         ),
       ),

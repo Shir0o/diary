@@ -175,6 +175,7 @@ class _LocationSelectionSheetState extends State<LocationSelectionSheet> {
                 prefixIcon: Icon(Icons.search, color: colorScheme.primary),
                 suffixIcon: _searchController.text.isNotEmpty
                     ? IconButton(
+                        tooltip: 'Clear search',
                         icon: const Icon(Icons.clear),
                         onPressed: () {
                           setState(() {
