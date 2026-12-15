@@ -64,6 +64,12 @@ The UI is based on the "Diary" project from Stitch.
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, local checks, and PR conventions. Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
 
+## Privacy
+
+See [docs/PRIVACY.md](docs/PRIVACY.md) for the Privacy Policy and Notice at
+Collection. The app also links to this policy and provides data export and
+deletion controls in Settings → Privacy & data.
+
 ## Security
 
 To report a vulnerability, please follow the process in [SECURITY.md](SECURITY.md). Do not file public issues for security reports.

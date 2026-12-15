@@ -110,4 +110,20 @@ void main() {
     final entries = await store.loadEntries();
     expect(entries, isEmpty);
   });
+
+  test('deleteAllEntries removes every entry', () async {
+    await store.upsertEntry(
+      DiaryEntry(
+        id: 'keep',
+        date: DateTime(2026, 4, 24, 9),
+        title: 'Keep',
+        content: 'Keep content',
+        mood: '📝',
+      ),
+    );
+
+    await store.deleteAllEntries();
+
+    expect(await store.loadEntries(), isEmpty);
+  });
 }

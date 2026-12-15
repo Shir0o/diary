@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/font_helper.dart';
 import '../services/auth_service.dart';
+import '../services/data_rights_service.dart';
 import '../services/drive_service.dart';
 import '../services/security_service.dart';
 import '../services/theme_service.dart';
@@ -20,6 +21,7 @@ class SettingsScreen extends StatefulWidget {
   final DiaryEntryStore entryStore;
   final VoidCallback? onSyncCompleted;
   final ValueChanged<String>? onNavigateToScreen;
+  final DataRightsService? dataRightsService;
   final bool isLoading;
 
   const SettingsScreen({
@@ -31,6 +33,7 @@ class SettingsScreen extends StatefulWidget {
     required this.entryStore,
     this.onSyncCompleted,
     this.onNavigateToScreen,
+    this.dataRightsService,
     this.isLoading = false,
   });
 
@@ -49,7 +52,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   late AnimationController _syncAnimationController;
   bool _autoDeleteTrash = true;
   int _trashRetentionDays = 30;
+  bool _isExporting = false;
+  bool _isDeletingData = false;
   late final TextEditingController _nameController;
+  late final DataRightsService _dataRightsService;
 
   String _safeUserName() {
     try {
@@ -85,6 +91,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       duration: const Duration(seconds: 1),
     );
     _nameController = TextEditingController(text: _safeUserName());
+    _dataRightsService = widget.dataRightsService ?? DataRightsService();
     _loadSettings();
     _userSub = widget.authService.onCurrentUserChanged.listen((user) {
       if (mounted) setState(() {});
@@ -103,7 +110,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     final enabled = await widget.securityService.isBiometricLockEnabled;
     final prefs = await SharedPreferences.getInstance();
     final lastSyncIso = prefs.getString(_lastSyncAtKey);
-    final autoSyncEnabled = prefs.getBool('auto_sync') ?? false;
+    final autoSyncEnabled =
+        prefs.getBool(AuthService.autoSyncPreferenceKey) ?? false;
     final autoDelete = prefs.getBool('auto_delete_trash') ?? true;
     final retentionDays = prefs.getInt('trash_retention_days') ?? 30;
     if (mounted) {
@@ -427,6 +435,38 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 palette,
                                 user != null,
                               ),
+                              const SizedBox(height: 10),
+
+                              _buildSectionHeader('PRIVACY & DATA'),
+                              _buildSettingsCard(brightness, palette, [
+                                _buildActionItem(
+                                  brightness,
+                                  palette,
+                                  icon: Icons.privacy_tip_outlined,
+                                  title: 'Privacy Policy',
+                                  onTap: () => widget.onNavigateToScreen?.call(
+                                    'privacy',
+                                  ),
+                                ),
+                                const Divider(height: 1),
+                                _buildActionItem(
+                                  brightness,
+                                  palette,
+                                  icon: Icons.download_outlined,
+                                  title: 'Export data',
+                                  onTap: _exportData,
+                                ),
+                                const Divider(height: 1),
+                                _buildActionItem(
+                                  brightness,
+                                  palette,
+                                  icon: Icons.delete_forever_outlined,
+                                  title: 'Delete all data',
+                                  onTap: _confirmDeleteAllData,
+                                  textColor: Colors.red[600],
+                                  iconColor: Colors.red[600],
+                                ),
+                              ]),
                               const SizedBox(height: 32),
                               _buildFooter(brightness),
                               const SizedBox(height: 50),
@@ -812,7 +852,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                 onChanged: isSignedIn
                     ? (val) async {
                         final prefs = await SharedPreferences.getInstance();
-                        await prefs.setBool('auto_sync', val);
+                        await prefs.setBool(
+                          AuthService.autoSyncPreferenceKey,
+                          val,
+                        );
                         if (mounted) {
                           setState(() => _autoBackup = val);
                         }
@@ -935,6 +978,93 @@ class _SettingsScreenState extends State<SettingsScreen>
         ),
       ],
     );
+  }
+
+  Future<void> _exportData() async {
+    if (_isExporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final file = await _dataRightsService.exportEntries(widget.entryStore);
+      await _dataRightsService.shareFile(file);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Data export ready.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Export failed. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
+  Future<void> _confirmDeleteAllData() async {
+    if (_isDeletingData) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete all data?'),
+        content: const Text(
+          'This permanently deletes all diary entries and attachments on this '
+          'device and, if you are signed in, your Google Drive backup. This '
+          'cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red[600]),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isDeletingData = true);
+    try {
+      final driveService = widget.authService.currentUser != null
+          ? widget.authService.driveService
+          : null;
+      await _dataRightsService.deleteAllData(
+        store: widget.entryStore,
+        driveService: driveService,
+      );
+      if (mounted) {
+        setState(() {
+          _lastSyncAt = null;
+        });
+      }
+      widget.onSyncCompleted?.call();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('All data deleted.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not delete all data. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isDeletingData = false);
+    }
   }
 
   Future<void> _runSync() async {

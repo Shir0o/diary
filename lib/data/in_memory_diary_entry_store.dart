@@ -78,5 +78,10 @@ class InMemoryDiaryEntryStore implements DiaryEntryStore {
   }
 
   @override
+  Future<void> deleteAllEntries() async {
+    _entries.clear();
+  }
+
+  @override
   Future<void> close() async {}
 }

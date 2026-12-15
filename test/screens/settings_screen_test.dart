@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:diary/screens/settings_screen.dart';
 import 'package:diary/services/auth_service.dart';
+import 'package:diary/services/data_rights_service.dart';
 import 'package:diary/services/security_service.dart';
 import 'package:diary/services/theme_service.dart';
 import 'package:diary/config/app_theme.dart';
@@ -21,6 +23,8 @@ class MockThemeService extends Mock implements ThemeService {}
 
 class MockDiaryEntryStore extends Mock implements DiaryEntryStore {}
 
+class MockDataRightsService extends Mock implements DataRightsService {}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(ThemeMode.system);
@@ -31,6 +35,7 @@ void main() {
   late MockSecurityService mockSecurityService;
   late MockThemeService mockThemeService;
   late MockDiaryEntryStore mockEntryStore;
+  late MockDataRightsService mockDataRightsService;
   late AuthService authService;
   late StreamController<GoogleSignInAuthenticationEvent>
   authenticationEventsController;
@@ -42,6 +47,7 @@ void main() {
     mockSecurityService = MockSecurityService();
     mockThemeService = MockThemeService();
     mockEntryStore = MockDiaryEntryStore();
+    mockDataRightsService = MockDataRightsService();
     authenticationEventsController =
         StreamController<GoogleSignInAuthenticationEvent>.broadcast();
 
@@ -85,7 +91,7 @@ void main() {
     authenticationEventsController.close();
   });
 
-  Widget createWidgetUnderTest() {
+  Widget createWidgetUnderTest({ValueChanged<String>? onNavigateToScreen}) {
     return MaterialApp(
       home: SettingsScreen(
         onBackPressed: () {},
@@ -93,6 +99,8 @@ void main() {
         securityService: mockSecurityService,
         themeService: mockThemeService,
         entryStore: mockEntryStore,
+        dataRightsService: mockDataRightsService,
+        onNavigateToScreen: onNavigateToScreen,
       ),
     );
   }
@@ -227,5 +235,98 @@ void main() {
     expect(find.textContaining('Sync failed:'), findsOneWidget);
     expect(find.text('Sync now'), findsOneWidget);
     expect(find.text('Syncing…'), findsNothing);
+  });
+
+  testWidgets('Privacy & data section exposes policy, export, and deletion', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    String? navigated;
+    await tester.pumpWidget(
+      createWidgetUnderTest(onNavigateToScreen: (screen) => navigated = screen),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('PRIVACY & DATA'), findsOneWidget);
+    expect(find.text('Privacy Policy'), findsOneWidget);
+    expect(find.text('Export data'), findsOneWidget);
+    expect(find.text('Delete all data'), findsOneWidget);
+
+    await tester.tap(find.text('Privacy Policy'));
+    await tester.pump();
+    expect(navigated, 'privacy');
+  });
+
+  testWidgets('Export data writes and shares the export file', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final exportFile = File('/tmp/diary_export_test.jsonl');
+    when(
+      () => mockDataRightsService.exportEntries(mockEntryStore),
+    ).thenAnswer((_) async => exportFile);
+    when(
+      () => mockDataRightsService.shareFile(exportFile),
+    ).thenAnswer((_) async {});
+
+    await tester.pumpWidget(createWidgetUnderTest());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export data'));
+    await tester.pumpAndSettle();
+
+    verify(() => mockDataRightsService.exportEntries(mockEntryStore)).called(1);
+    verify(() => mockDataRightsService.shareFile(exportFile)).called(1);
+    expect(find.text('Data export ready.'), findsOneWidget);
+  });
+
+  testWidgets('Delete all data confirms then deletes local and cloud data', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    var syncCompleted = false;
+    when(
+      () => mockDataRightsService.deleteAllData(
+        store: mockEntryStore,
+        driveService: null,
+      ),
+    ).thenAnswer((_) async {});
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SettingsScreen(
+          onBackPressed: () {},
+          authService: authService,
+          securityService: mockSecurityService,
+          themeService: mockThemeService,
+          entryStore: mockEntryStore,
+          dataRightsService: mockDataRightsService,
+          onSyncCompleted: () => syncCompleted = true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Delete all data'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete all data?'), findsOneWidget);
+
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+
+    verify(
+      () => mockDataRightsService.deleteAllData(
+        store: mockEntryStore,
+        driveService: null,
+      ),
+    ).called(1);
+    expect(syncCompleted, isTrue);
+    expect(find.text('All data deleted.'), findsOneWidget);
   });
 }

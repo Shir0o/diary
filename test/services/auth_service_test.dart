@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:diary/services/auth_service.dart';
 
 class MockGoogleSignIn extends Mock implements GoogleSignIn {}
@@ -17,6 +18,7 @@ void main() {
   authenticationEventsController;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     mockGoogleSignIn = MockGoogleSignIn();
     mockAccount = MockGoogleSignInAccount();
     authenticationEventsController =
@@ -75,6 +77,29 @@ void main() {
 
       expect(user, isNotNull);
       expect(user?.email, 'test@example.com');
+      verify(
+        () => mockGoogleSignIn.attemptLightweightAuthentication(),
+      ).called(1);
+    });
+
+    test('silentSignInIfOptedIn skips sign-in without opt-in', () async {
+      SharedPreferences.setMockInitialValues({});
+
+      final user = await authService.silentSignInIfOptedIn();
+
+      expect(user, isNull);
+      verifyNever(() => mockGoogleSignIn.attemptLightweightAuthentication());
+    });
+
+    test('silentSignInIfOptedIn signs in when auto_sync is enabled', () async {
+      SharedPreferences.setMockInitialValues({'auto_sync': true});
+      when(
+        () => mockGoogleSignIn.attemptLightweightAuthentication(),
+      ).thenAnswer((_) async => mockAccount);
+
+      final user = await authService.silentSignInIfOptedIn();
+
+      expect(user, mockAccount);
       verify(
         () => mockGoogleSignIn.attemptLightweightAuthentication(),
       ).called(1);

@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import '../data/diary_entry_store.dart';
 import '../data/sqlite_diary_entry_store.dart';
 import '../models/diary_entry.dart';
+import 'encryption_service.dart';
 
 enum SyncOutcome { uploaded, downloaded, alreadyInSync }
 
@@ -45,6 +46,7 @@ class EtagClient extends http.BaseClient {
 class DriveService {
   final http.Client? _testClient;
   final String _prefPrefix;
+  final BackupCipher? _cipher;
   static const _backupFileName = 'diary.jsonl';
   static const _legacyBackupFileName = 'diary_backup.db';
 
@@ -57,9 +59,11 @@ class DriveService {
     GoogleSignInAccount? Function()? currentUserProvider,
     http.Client? testClient,
     String preferencePrefix = '',
+    String? encryptionKey,
   }) : _currentUserProvider = currentUserProvider,
        _testClient = testClient,
-       _prefPrefix = preferencePrefix;
+       _prefPrefix = preferencePrefix,
+       _cipher = encryptionKey == null ? null : BackupCipher(encryptionKey);
 
   Future<SyncResult> sync(DiaryEntryStore entryStore) {
     if (_inFlight != null) {
@@ -278,7 +282,8 @@ class DriveService {
             )
             as drive.Media;
 
-    final remoteContent = await utf8.decodeStream(remoteMedia.stream);
+    final rawContent = await utf8.decodeStream(remoteMedia.stream);
+    final remoteContent = _cipher?.decryptOrLegacy(rawContent) ?? rawContent;
     final remoteEntries = DiaryEntryStore.fromJSONL(remoteContent);
 
     final localEntries = await entryStore.loadEntries();
@@ -314,12 +319,17 @@ class DriveService {
     return SyncResult(SyncOutcome.uploaded, result.modifiedTime);
   }
 
+  String _encodeEntries(List<DiaryEntry> entries) {
+    final jsonl = DiaryEntryStore.toJSONL(entries);
+    return _cipher?.encrypt(jsonl) ?? jsonl;
+  }
+
   Future<drive.File> _uploadNewFile(
     EtagClient client,
     List<DiaryEntry> entries,
   ) async {
     final driveApi = drive.DriveApi(client);
-    final jsonl = DiaryEntryStore.toJSONL(entries);
+    final jsonl = _encodeEntries(entries);
     final bytes = utf8.encode(jsonl);
     final media = drive.Media(Stream.value(bytes), bytes.length);
     final driveFile = drive.File()
@@ -335,7 +345,7 @@ class DriveService {
     String etag,
     List<DiaryEntry> entries,
   ) async {
-    final jsonl = DiaryEntryStore.toJSONL(entries);
+    final jsonl = _encodeEntries(entries);
     final bytes = utf8.encode(jsonl);
     final media = drive.Media(Stream.value(bytes), bytes.length);
     final driveFile = drive.File()
@@ -351,6 +361,33 @@ class DriveService {
     );
     client.responseEtag = updateClient.responseEtag;
     return result;
+  }
+
+  /// Deletes both current and legacy backup files from Drive and clears the
+  /// local sync state.
+  Future<void> deleteRemoteBackup() async {
+    final rawClient = await _getAuthenticatedClient();
+    final driveApi = drive.DriveApi(rawClient);
+    for (final name in [_backupFileName, _legacyBackupFileName]) {
+      final fileList = await driveApi.files.list(
+        q: "name = '$name' and trashed = false",
+        spaces: 'drive',
+        $fields: 'files(id)',
+      );
+      final files = fileList.files ?? const <drive.File>[];
+      for (final file in files) {
+        final id = file.id;
+        if (id != null) {
+          await driveApi.files.delete(id);
+        }
+      }
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('${_prefPrefix}last_synced_at');
+    await prefs.remove('${_prefPrefix}last_remote_etag');
+    await prefs.remove('${_prefPrefix}last_remote_version');
+    await prefs.remove('${_prefPrefix}last_sync_at');
   }
 
   Future<http.Client> _getAuthenticatedClient() async {
