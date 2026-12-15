@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/Shir0o/diary/compare/v0.4.0...v0.4.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **privacy:** bundle fonts, opt-in sync, strip PII, disable backup ([#111](https://github.com/Shir0o/diary/issues/111)) ([0b2480a](https://github.com/Shir0o/diary/commit/0b2480a2f664a448f51759afcf66407f1edd46f8))
+
 ## [0.4.0](https://github.com/Shir0o/diary/compare/v0.3.0...v0.4.0) (2026-12-12)
 
 
