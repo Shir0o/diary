@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/Shir0o/diary/compare/v0.4.1...v0.5.0) (2026-12-15)
+
+
+### Features
+
+* **privacy:** add privacy policy, data rights, and encryption (closes [#112](https://github.com/Shir0o/diary/issues/112)) ([#116](https://github.com/Shir0o/diary/issues/116)) ([0de547e](https://github.com/Shir0o/diary/commit/0de547e5298e542821120a86c4e98b254641f94c))
+
+
+### Bug Fixes
+
+* **a11y:** label icon buttons and tappable widgets for screen readers ([#114](https://github.com/Shir0o/diary/issues/114)) ([ff54cf6](https://github.com/Shir0o/diary/commit/ff54cf6f52c73404c694f9421de414a3aa2717c0))
+
 ## [0.4.1](https://github.com/Shir0o/diary/compare/v0.4.0...v0.4.1) (2026-12-15)
 
 
