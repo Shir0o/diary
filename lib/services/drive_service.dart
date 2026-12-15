@@ -360,11 +360,7 @@ class DriveService {
     final currentUser = _currentUserProvider?.call();
     if (currentUser == null) throw Exception('User not authenticated');
 
-    final scopes = [
-      'email',
-      'https://www.googleapis.com/auth/userinfo.profile',
-      drive.DriveApi.driveFileScope,
-    ];
+    final scopes = [drive.DriveApi.driveFileScope];
 
     GoogleSignInClientAuthorization? auth = await currentUser
         .authorizationClient

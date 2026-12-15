@@ -103,7 +103,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final enabled = await widget.securityService.isBiometricLockEnabled;
     final prefs = await SharedPreferences.getInstance();
     final lastSyncIso = prefs.getString(_lastSyncAtKey);
-    final autoSyncEnabled = prefs.getBool('auto_sync') ?? true;
+    final autoSyncEnabled = prefs.getBool('auto_sync') ?? false;
     final autoDelete = prefs.getBool('auto_delete_trash') ?? true;
     final retentionDays = prefs.getInt('trash_retention_days') ?? 30;
     if (mounted) {
@@ -915,7 +915,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         ),
         const SizedBox(height: 8),
         Text(
-          'Your data is encrypted locally.',
+          'Your entries are stored locally on this device.',
           style: safeGoogleFont(
             'Quicksand',
             fontSize: 12,
@@ -964,11 +964,13 @@ class _SettingsScreenState extends State<SettingsScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
       );
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Sync failed: $e'),
+          const SnackBar(
+            content: Text(
+              'Sync failed: Please check your connection and sign-in status.',
+            ),
             backgroundColor: Colors.red,
             behavior: SnackBarBehavior.floating,
           ),
