@@ -1,19 +1,27 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'drive_service.dart';
 
 import '../config/app_config.dart';
 
 class AuthService {
+  static const String autoSyncPreferenceKey = 'auto_sync';
+
   final GoogleSignIn _googleSignIn;
+  final String? _encryptionKey;
   GoogleSignInAccount? _currentUser;
   final StreamController<GoogleSignInAccount?> _userController =
       StreamController<GoogleSignInAccount?>.broadcast();
 
-  AuthService({GoogleSignIn? googleSignIn, GoogleSignInAccount? initialUser})
-    : _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
-      _currentUser = initialUser {
+  AuthService({
+    GoogleSignIn? googleSignIn,
+    GoogleSignInAccount? initialUser,
+    String? encryptionKey,
+  }) : _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
+       _currentUser = initialUser,
+       _encryptionKey = encryptionKey {
     _googleSignIn.authenticationEvents.listen((event) {
       if (event is GoogleSignInAuthenticationEventSignIn) {
         if (_currentUser != event.user) {
@@ -34,8 +42,11 @@ class AuthService {
 
   GoogleSignInAccount? get currentUser => _currentUser;
 
-  DriveService get driveService =>
-      DriveService(_googleSignIn, currentUserProvider: () => currentUser);
+  DriveService get driveService => DriveService(
+    _googleSignIn,
+    currentUserProvider: () => currentUser,
+    encryptionKey: _encryptionKey,
+  );
 
   Future<void> initialize() async {
     try {
@@ -90,6 +101,15 @@ class AuthService {
       debugPrint('Error silent signing in: $e');
       return null;
     }
+  }
+
+  /// Only attempts lightweight Google sign-in when the user has opted into
+  /// cloud sync, avoiding silent account access on first launch.
+  Future<GoogleSignInAccount?> silentSignInIfOptedIn() async {
+    final prefs = await SharedPreferences.getInstance();
+    final optedIn = prefs.getBool(autoSyncPreferenceKey) ?? false;
+    if (!optedIn) return null;
+    return silentSignIn();
   }
 
   Future<void> signOut() async {

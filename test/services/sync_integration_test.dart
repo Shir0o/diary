@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:diary/services/drive_service.dart';
 import 'package:diary/models/diary_entry.dart';
+import 'package:diary/data/diary_entry_store.dart';
 import 'package:diary/data/in_memory_diary_entry_store.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -180,6 +181,12 @@ void main() {
           );
         }
 
+        if (method == 'DELETE' && path == '/drive/v3/files/file-jsonl-id') {
+          remoteExists = false;
+          remoteJsonl = null;
+          return http.Response('', 204);
+        }
+
         return http.Response('Not Found', 404);
       });
     });
@@ -327,5 +334,120 @@ void main() {
         0,
       ); // verify the failure was injected and caught/retried
     });
+
+    test(
+      'encrypted backups hide plaintext and round-trip across devices',
+      () async {
+        final key = base64Encode(List<int>.generate(32, (index) => index));
+        final otherKey = base64Encode(List<int>.generate(32, (_) => 7));
+        final storeA = InMemoryDiaryEntryStore();
+        final storeB = InMemoryDiaryEntryStore();
+        final storeC = InMemoryDiaryEntryStore();
+        final serviceA = DriveService(
+          mockGoogleSignIn,
+          testClient: mockClient,
+          preferencePrefix: 'a_',
+          encryptionKey: key,
+        );
+        final serviceB = DriveService(
+          mockGoogleSignIn,
+          testClient: mockClient,
+          preferencePrefix: 'b_',
+          encryptionKey: key,
+        );
+        final serviceC = DriveService(
+          mockGoogleSignIn,
+          testClient: mockClient,
+          preferencePrefix: 'c_',
+          encryptionKey: otherKey,
+        );
+
+        await storeA.upsertEntry(
+          DiaryEntry(
+            id: 'secret-1',
+            date: DateTime(2026, 5, 19, 10),
+            title: 'Secret title',
+            content: 'Secret content',
+            mood: '🔒',
+            updatedAt: DateTime.now().toUtc(),
+          ),
+        );
+        await serviceA.sync(storeA);
+
+        expect(remoteJsonl, contains('AES-256-GCM'));
+        expect(remoteJsonl, isNot(contains('Secret content')));
+
+        await storeB.upsertEntry(
+          DiaryEntry(
+            id: 'other',
+            date: DateTime(2026, 5, 20, 10),
+            title: 'Other',
+            content: 'Other content',
+            mood: '📝',
+          ),
+        );
+        await serviceB.sync(storeB);
+        final entriesB = await storeB.loadEntries();
+        expect(entriesB.map((e) => e.id), contains('secret-1'));
+
+        await expectLater(serviceC.sync(storeC), throwsA(anything));
+      },
+    );
+
+    test(
+      'legacy plaintext backup remains readable and is re-encrypted',
+      () async {
+        final key = base64Encode(List<int>.generate(32, (index) => index));
+        remoteExists = true;
+        remoteVersion = '5';
+        remoteJsonl = DiaryEntryStore.toJSONL([
+          DiaryEntry(
+            id: 'legacy-1',
+            date: DateTime(2026, 5, 1, 9),
+            title: 'Legacy',
+            content: 'Legacy content',
+            mood: '📝',
+          ),
+        ]);
+        final store = InMemoryDiaryEntryStore();
+        final service = DriveService(
+          mockGoogleSignIn,
+          testClient: mockClient,
+          encryptionKey: key,
+        );
+
+        await service.sync(store);
+
+        expect((await store.loadEntries()).single.id, 'legacy-1');
+        expect(remoteJsonl, contains('AES-256-GCM'));
+        expect(remoteJsonl, isNot(contains('Legacy content')));
+      },
+    );
+
+    test(
+      'deleteRemoteBackup removes Drive backup and clears sync state',
+      () async {
+        final store = InMemoryDiaryEntryStore([
+          DiaryEntry(
+            id: 'entry-1',
+            date: DateTime(2026, 5, 1, 9),
+            title: 'Entry',
+            content: 'Content',
+            mood: '😊',
+          ),
+        ]);
+        final service = DriveService(mockGoogleSignIn, testClient: mockClient);
+        await service.sync(store);
+        expect(remoteExists, isTrue);
+
+        await service.deleteRemoteBackup();
+
+        expect(remoteExists, isFalse);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('last_synced_at'), isNull);
+        expect(prefs.getString('last_remote_etag'), isNull);
+        expect(prefs.getString('last_remote_version'), isNull);
+      },
+    );
   });
 }

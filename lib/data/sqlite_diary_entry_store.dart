@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' as sqflite;
+import 'package:sqflite_sqlcipher/sqflite.dart' as sqlcipher;
 
 import '../models/diary_entry.dart';
 import 'diary_entry_store.dart';
@@ -13,10 +16,15 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
 
   final String? databasePath;
   final sqflite.DatabaseFactory? databaseFactory;
+  final String? encryptionKey;
 
   sqflite.Database? _database;
 
-  SqliteDiaryEntryStore({this.databasePath, this.databaseFactory});
+  SqliteDiaryEntryStore({
+    this.databasePath,
+    this.databaseFactory,
+    this.encryptionKey,
+  });
 
   @override
   Future<List<DiaryEntry>> loadEntries() async {
@@ -131,6 +139,12 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
   }
 
   @override
+  Future<void> deleteAllEntries() async {
+    final db = await _openDatabase();
+    await db.delete(_entriesTable);
+  }
+
+  @override
   Future<void> close() async {
     await _database?.close();
     _database = null;
@@ -144,6 +158,20 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
     final path =
         databasePath ?? p.join(await sqflite.getDatabasesPath(), _databaseName);
 
+    if (encryptionKey != null &&
+        databaseFactory == null &&
+        _supportsSqlCipher) {
+      await _migratePlaintextIfNeeded(path);
+      _database = await sqlcipher.openDatabase(
+        path,
+        version: _databaseVersion,
+        onCreate: _createSchema,
+        onUpgrade: _onUpgrade,
+        password: encryptionKey,
+      );
+      return _database!;
+    }
+
     _database = await factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
@@ -153,6 +181,73 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
       ),
     );
     return _database!;
+  }
+
+  bool get _supportsSqlCipher {
+    if (kIsWeb) return false;
+    return Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+  }
+
+  Future<void> _migratePlaintextIfNeeded(String path) async {
+    final file = File(path);
+    if (!await file.exists()) return;
+    final bytes = await file.openRead(0, 16).first;
+    final header = utf8.decode(bytes, allowMalformed: true);
+    if (header != 'SQLite format 3\u0000') return;
+
+    final plain = await sqflite.databaseFactory.openDatabase(
+      path,
+      options: sqflite.OpenDatabaseOptions(
+        version: _databaseVersion,
+        onCreate: _createSchema,
+        onUpgrade: _onUpgrade,
+      ),
+    );
+    await plain.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    final rows = await plain.query(_entriesTable);
+    await plain.close();
+
+    if (rows.isEmpty) {
+      for (final suffix in ['', '-wal', '-shm']) {
+        final target = File('$path$suffix');
+        if (await target.exists()) await target.delete();
+      }
+      return;
+    }
+
+    final backup = File('$path.plain.bak');
+    if (await backup.exists()) await backup.delete();
+    await file.rename(backup.path);
+    for (final suffix in ['-wal', '-shm']) {
+      final target = File('$path$suffix');
+      if (await target.exists()) await target.delete();
+    }
+
+    try {
+      final encrypted = await sqlcipher.openDatabase(
+        path,
+        version: _databaseVersion,
+        onCreate: _createSchema,
+        onUpgrade: _onUpgrade,
+        password: encryptionKey,
+      );
+      final batch = encrypted.batch();
+      for (final row in rows) {
+        batch.insert(
+          _entriesTable,
+          row,
+          conflictAlgorithm: sqflite.ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+      await encrypted.close();
+      await backup.delete();
+    } catch (_) {
+      final partial = File(path);
+      if (await partial.exists()) await partial.delete();
+      if (await backup.exists()) await backup.rename(path);
+      rethrow;
+    }
   }
 
   Future<void> _createSchema(sqflite.Database db, int version) async {

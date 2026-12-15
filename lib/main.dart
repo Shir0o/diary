@@ -21,6 +21,7 @@ import 'screens/entry_detail_screen.dart';
 import 'models/diary_entry.dart';
 import 'widgets/side_drawer.dart';
 import 'services/auth_service.dart';
+import 'services/encryption_service.dart';
 import 'services/security_service.dart';
 import 'services/theme_service.dart';
 import 'config/app_theme.dart';
@@ -30,9 +31,10 @@ Future<void> main() async {
   GoogleFonts.config.allowRuntimeFetching = false;
   await dotenv.load(fileName: '.env', isOptional: true);
 
-  final authService = AuthService();
+  final encryptionKey = await EncryptionKeyService().getOrCreateKey();
+  final authService = AuthService(encryptionKey: encryptionKey);
   await authService.initialize();
-  await authService.silentSignIn();
+  await authService.silentSignInIfOptedIn();
 
   final securityService = SecurityService();
   final themeService = ThemeService();
@@ -42,6 +44,7 @@ Future<void> main() async {
       authService: authService,
       securityService: securityService,
       themeService: themeService,
+      encryptionKey: encryptionKey,
     ),
   );
 }
@@ -51,6 +54,7 @@ class DiaryApp extends StatelessWidget {
   final AuthService authService;
   final SecurityService securityService;
   final ThemeService themeService;
+  final String? encryptionKey;
 
   const DiaryApp({
     super.key,
@@ -58,6 +62,7 @@ class DiaryApp extends StatelessWidget {
     required this.authService,
     required this.securityService,
     required this.themeService,
+    this.encryptionKey,
   });
 
   @override
@@ -88,7 +93,9 @@ class DiaryApp extends StatelessWidget {
           themeMode: mode,
           home: isOnboardingDone
               ? MainScreen(
-                  entryStore: entryStore ?? SqliteDiaryEntryStore(),
+                  entryStore:
+                      entryStore ??
+                      SqliteDiaryEntryStore(encryptionKey: encryptionKey),
                   authService: authService,
                   securityService: securityService,
                   themeService: themeService,
@@ -525,8 +532,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   }
 
   int get _selectedDrawerIndex {
+    final screen = _currentScreen == _MainScreen.privacy
+        ? _MainScreen.settings
+        : _currentScreen;
     return _destinations
-        .firstWhere((destination) => destination.screen == _currentScreen)
+        .firstWhere((destination) => destination.screen == screen)
         .drawerIndex;
   }
 
@@ -697,6 +707,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                 ? _MainScreen.trash
                 : screen == 'media'
                 ? _MainScreen.media
+                : screen == 'privacy'
+                ? _MainScreen.privacy
                 : _MainScreen.settings;
           });
         },
@@ -707,6 +719,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
             setState(() => _currentScreen = _MainScreen.settings),
       ),
       _MainScreen.about => InfoScreen.about(
+        isLoading: isLoading,
+        onBackPressed: () =>
+            setState(() => _currentScreen = _MainScreen.settings),
+      ),
+      _MainScreen.privacy => InfoScreen.privacy(
         isLoading: isLoading,
         onBackPressed: () =>
             setState(() => _currentScreen = _MainScreen.settings),
@@ -851,4 +868,5 @@ enum _MainScreen {
   settings,
   help,
   about,
+  privacy,
 }

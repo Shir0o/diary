@@ -22,6 +22,8 @@ abstract class DiaryEntryStore {
 
   Future<void> saveEntries(List<DiaryEntry> entries);
 
+  Future<void> deleteAllEntries();
+
   Future<void> close();
 
   static String toJSONL(List<DiaryEntry> entries) {

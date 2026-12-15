@@ -66,5 +66,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(backPressed, isTrue);
     });
+
+    testWidgets('Privacy Policy screen renders policy and notice sections', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        MaterialApp(home: InfoScreen.privacy(onBackPressed: () {})),
+      );
+
+      expect(find.text('Privacy Policy'), findsOneWidget);
+      expect(
+        find.text('Privacy Policy & Notice at Collection'),
+        findsOneWidget,
+      );
+      expect(find.text('Data stored on your device'), findsOneWidget);
+      expect(find.text('Requests that can leave your device'), findsOneWidget);
+      expect(find.text('Retention and your rights'), findsOneWidget);
+      expect(find.textContaining('SQLCipher'), findsOneWidget);
+      expect(find.textContaining('Nominatim'), findsOneWidget);
+      expect(find.textContaining('export all entries'), findsOneWidget);
+    });
   });
 }
