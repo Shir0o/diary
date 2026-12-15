@@ -243,6 +243,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   children: [
                     IconButton(
                       icon: const Icon(Icons.arrow_back),
+                      tooltip: 'Back',
                       onPressed: widget.onBackPressed,
                     ),
                     const SizedBox(width: 14),
