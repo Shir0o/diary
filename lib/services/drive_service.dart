@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
@@ -7,7 +8,9 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:http/http.dart' as http;
+
 import '../data/diary_entry_store.dart';
+import '../data/purged_entry_log.dart';
 import '../data/sqlite_diary_entry_store.dart';
 import '../models/diary_entry.dart';
 import 'encryption_service.dart';
@@ -118,6 +121,9 @@ class DriveService {
     final lastSyncedAt = lastSyncedIso != null
         ? DateTime.parse(lastSyncedIso)
         : DateTime.fromMillisecondsSinceEpoch(0);
+    // Entries removed for good on this device; the backup must not restore
+    // them. Cleared once an upload without them succeeds.
+    final purgedIds = PurgedEntryLog.load(prefs);
 
     // 1. Fetch remote file metadata
     final query = "name = '$_backupFileName' and trashed = false";
@@ -187,7 +193,7 @@ class DriveService {
 
         // Upload merged entries to new diary.jsonl file
         final result = await _uploadNewFile(client, mergedEntries);
-        await _recordUploadedCount(prefs, mergedEntries);
+        await _afterUpload(prefs, mergedEntries, purgedIds);
 
         // Update sync state
         await prefs.setString(
@@ -211,7 +217,7 @@ class DriveService {
         // No legacy file, no remote file -> upload local entries
         final localEntries = await entryStore.loadEntries();
         final result = await _uploadNewFile(client, localEntries);
-        await _recordUploadedCount(prefs, localEntries);
+        await _afterUpload(prefs, localEntries, purgedIds);
 
         await prefs.setString(
           '${_prefPrefix}last_synced_at',
@@ -268,7 +274,7 @@ class DriveService {
         lastRemoteEtag ?? '',
         localEntries,
       );
-      await _recordUploadedCount(prefs, localEntries);
+      await _afterUpload(prefs, localEntries, purgedIds);
       await prefs.setString(
         '${_prefPrefix}last_synced_at',
         syncStartTime.toIso8601String(),
@@ -298,7 +304,9 @@ class DriveService {
 
     final rawContent = await utf8.decodeStream(remoteMedia.stream);
     final remoteContent = _cipher?.decryptOrLegacy(rawContent) ?? rawContent;
-    var remoteEntries = DiaryEntryStore.fromJSONL(remoteContent);
+    var remoteEntries = DiaryEntryStore.fromJSONL(
+      remoteContent,
+    ).where((entry) => !purgedIds.contains(entry.id)).toList();
 
     final localEntries = await entryStore.loadEntries();
     if (localShrank) {
@@ -321,7 +329,7 @@ class DriveService {
       client.responseEtag ?? lastRemoteEtag ?? '',
       mergedEntries,
     );
-    await _recordUploadedCount(prefs, mergedEntries);
+    await _afterUpload(prefs, mergedEntries, purgedIds);
 
     await prefs.setString(
       '${_prefPrefix}last_synced_at',
@@ -342,11 +350,13 @@ class DriveService {
     return SyncResult(SyncOutcome.uploaded, result.modifiedTime);
   }
 
-  Future<void> _recordUploadedCount(
+  Future<void> _afterUpload(
     SharedPreferences prefs,
     List<DiaryEntry> entries,
-  ) {
-    return prefs.setInt('${_prefPrefix}last_remote_count', entries.length);
+    Set<String> purgedIds,
+  ) async {
+    await prefs.setInt('${_prefPrefix}last_remote_count', entries.length);
+    await PurgedEntryLog.clear(prefs, purgedIds);
   }
 
   String _encodeEntries(List<DiaryEntry> entries) {

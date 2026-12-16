@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
@@ -7,6 +8,7 @@ import 'package:diary/services/drive_service.dart';
 import 'package:diary/models/diary_entry.dart';
 import 'package:diary/data/diary_entry_store.dart';
 import 'package:diary/data/in_memory_diary_entry_store.dart';
+import 'package:diary/data/purged_entry_log.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -498,6 +500,26 @@ void main() {
         expect(DiaryEntryStore.fromJSONL(remoteJsonl!).map((e) => e.id), [
           'kept',
         ]);
+      });
+
+      test('trashed and purged with no sync in between stays gone', () async {
+        final store = InMemoryDiaryEntryStore([entry('kept'), entry('gone')]);
+        final service = DriveService(mockGoogleSignIn, testClient: mockClient);
+        await service.sync(store);
+
+        // The backup still has 'gone' as a live entry.
+        await store.trashEntry('gone', true);
+        await store.permanentlyDeleteEntry('gone');
+        final prefs = await SharedPreferences.getInstance();
+        expect(PurgedEntryLog.load(prefs), {'gone'});
+
+        await service.sync(store);
+
+        expect((await store.loadEntries()).map((e) => e.id), ['kept']);
+        expect(DiaryEntryStore.fromJSONL(remoteJsonl!).map((e) => e.id), [
+          'kept',
+        ]);
+        expect(PurgedEntryLog.load(prefs), isEmpty);
       });
 
       test('no recorded count (first sync after update) merges', () async {

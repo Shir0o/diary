@@ -30,17 +30,40 @@ class KeyLostException implements Exception {
 class EncryptionKeyService {
   static const String storageKey = 'diary_encryption_key';
 
-  /// `resetOnError` defaults to `true` in flutter_secure_storage 11.x, which
-  /// wipes every stored value on any Keystore error. That would silently
-  /// replace the database key, so it is turned off here.
+  /// flutter_secure_storage 11.2.0 wipes data on Keystore errors unless told
+  /// not to:
+  /// - `resetOnError` (default `true`) deletes a value it can't decrypt, or
+  ///   every value and key when cipher setup fails.
+  /// - `migrateOnAlgorithmChange` (default `true`) also runs when cipher setup
+  ///   merely throws (BadPadding, InvalidKey, IllegalBlockSize), with no
+  ///   algorithm change. It can then drop the wrapped AES key and make a new
+  ///   one, so the next read returns null.
+  /// Diary has used the default algorithms since the plugin was added, so it
+  /// never needs an algorithm migration. Both are off; errors surface instead.
   static const FlutterSecureStorage defaultStorage = FlutterSecureStorage(
-    aOptions: AndroidOptions(resetOnError: false, migrateWithBackup: true),
+    aOptions: AndroidOptions(
+      resetOnError: false,
+      migrateOnAlgorithmChange: false,
+    ),
+  );
+
+  /// Used only by [resetStorage], after the user confirms: lets the plugin
+  /// discard a Keystore key it can no longer use.
+  static const FlutterSecureStorage resettingStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions(
+      resetOnError: true,
+      migrateOnAlgorithmChange: false,
+    ),
   );
 
   final FlutterSecureStorage _storage;
+  final FlutterSecureStorage _resetStorage;
 
-  EncryptionKeyService({FlutterSecureStorage? storage})
-    : _storage = storage ?? defaultStorage;
+  EncryptionKeyService({
+    FlutterSecureStorage? storage,
+    FlutterSecureStorage? resetStorage,
+  }) : _storage = storage ?? defaultStorage,
+       _resetStorage = resetStorage ?? resettingStorage;
 
   /// Returns the stored key, or creates one when none exists yet.
   ///
@@ -67,6 +90,17 @@ class EncryptionKeyService {
       throw const KeyUnavailableException('Key read-back did not match.');
     }
     return key;
+  }
+
+  /// Clears secure storage, including a Keystore key that can no longer be
+  /// used (for example after a device-to-device transfer). Any database
+  /// encrypted with the old key must be moved aside first.
+  Future<void> resetStorage() async {
+    try {
+      await _resetStorage.deleteAll();
+    } catch (e) {
+      throw KeyUnavailableException(e);
+    }
   }
 
   Future<String?> _read() async {

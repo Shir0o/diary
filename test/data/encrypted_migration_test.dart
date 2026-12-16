@@ -1,25 +1,41 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:diary/data/purged_entry_log.dart';
 import 'package:diary/data/sqlite_diary_entry_store.dart';
 import 'package:diary/models/diary_entry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Stands in for SQLCipher on the host. An "encrypted" file is an ordinary
 /// SQLite file holding a `_fake_cipher` table with its key, so it survives
 /// renames, rejects the wrong key and refuses to open as plaintext.
 class FakeCipherBackend extends SqlCipherBackend {
+  static const _garbage = '<not a database>';
+
   String? cipherVersionResult = '4.6.1 community (fake)';
+
+  /// Errors the next [openEncrypted] calls throw, in order.
+  final List<Object> openEncryptedFailures = [];
 
   Future<String?> _keyOf(String path) async {
     final file = File(path);
     if (!await file.exists() || await file.length() == 0) return null;
-    final db = await databaseFactoryFfi.openDatabase(
-      path,
-      options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
-    );
+    Database? opened;
+    try {
+      opened = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
+      );
+      await opened.rawQuery('SELECT 1 FROM sqlite_master LIMIT 1');
+    } catch (_) {
+      await opened?.close();
+      // Not SQLite at all: unreadable with any key, like real SQLCipher.
+      return _garbage;
+    }
+    final db = opened;
     try {
       final tables = await db.rawQuery(
         "SELECT name FROM sqlite_master WHERE name = '_fake_cipher'",
@@ -43,6 +59,9 @@ class FakeCipherBackend extends SqlCipherBackend {
     String password,
     OpenDatabaseOptions options,
   ) async {
+    if (openEncryptedFailures.isNotEmpty) {
+      throw openEncryptedFailures.removeAt(0);
+    }
     if (await _hasContent(path) && await _keyOf(path) != password) {
       throw StateError('file is not a database');
     }
@@ -108,6 +127,7 @@ void main() {
   setUpAll(sqfliteFfiInit);
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({});
     dir = await Directory.systemTemp.createTemp('diary_migration_test');
     dbPath = p.join(dir.path, 'diary_entries.db');
     backend = FakeCipherBackend();
@@ -167,6 +187,8 @@ void main() {
     final entries = await store.loadEntries();
     await store.close();
     expect(store.usingPlaintextFallback, isFalse);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt(SqliteDiaryEntryStore.fallbackCountPrefsKey), isNull);
     expect(byId(entries), byId(expected));
     expect(await backend.isEncryptedWith(dbPath, key), isTrue);
     expect(fileNames(), {'diary_entries.db'});
@@ -209,6 +231,8 @@ void main() {
           expect(byId(entries), byId(original));
           expect(await backend.isPlaintextFile(dbPath), isTrue);
           expect(fileNames(), {'diary_entries.db'});
+          final prefs = await SharedPreferences.getInstance();
+          expect(prefs.getInt(SqliteDiaryEntryStore.fallbackCountPrefsKey), 1);
 
           await expectFullyMigrated([
             ...original,
@@ -372,7 +396,151 @@ void main() {
     });
   });
 
+  group('database that cannot be opened with the key', () {
+    test('wrong key: open throws DatabaseUnreadableException', () async {
+      await writeEncrypted(dbPath, original, withKey: 'old-key');
+
+      await expectLater(
+        encryptedStore().open(),
+        throwsA(isA<DatabaseUnreadableException>()),
+      );
+      expect(await backend.isEncryptedWith(dbPath, 'old-key'), isTrue);
+      expect(fileNames(), {'diary_entries.db'});
+    });
+
+    test(
+      'short garbage file: open throws DatabaseUnreadableException',
+      () async {
+        await File(dbPath).writeAsBytes([1, 2, 3, 4, 5]);
+        expect(
+          await SqliteDiaryEntryStore.encryptedDatabaseExists(
+            databasePath: dbPath,
+          ),
+          isTrue,
+        );
+
+        await expectLater(
+          encryptedStore().open(),
+          throwsA(isA<DatabaseUnreadableException>()),
+        );
+        expect(await File(dbPath).readAsBytes(), [1, 2, 3, 4, 5]);
+      },
+    );
+
+    test('Start fresh moves it aside and opens an empty diary', () async {
+      await writeEncrypted(dbPath, original, withKey: 'old-key');
+      final aside = await SqliteDiaryEntryStore.moveUnreadableDatabaseAside(
+        databasePath: dbPath,
+      );
+
+      final store = encryptedStore();
+      expect(await store.loadEntries(), isEmpty);
+      await store.close();
+      expect(await backend.isEncryptedWith(dbPath, key), isTrue);
+      expect(await backend.isEncryptedWith(aside, 'old-key'), isTrue);
+    });
+
+    test(
+      'a temporary error while merging keeps both files and retries',
+      () async {
+        await writeEncrypted(dbPath, [_entry('written-after-crash')]);
+        await writePlaintext('$dbPath.plain.bak', original);
+        backend.openEncryptedFailures.add(StateError('disk I/O error'));
+
+        final store = encryptedStore();
+        final entries = await store.loadEntries();
+        await store.close();
+
+        expect(byId(entries), byId([_entry('written-after-crash')]));
+        expect(fileNames(), {'diary_entries.db', 'diary_entries.db.plain.bak'});
+
+        await expectFullyMigrated([...original, _entry('written-after-crash')]);
+      },
+    );
+
+    test(
+      'killed between moving the db aside and restoring the backup',
+      () async {
+        await writeEncrypted('$dbPath.unreadable-1', [
+          _entry('x'),
+        ], withKey: 'old-key');
+        await writePlaintext('$dbPath.plain.bak', original);
+
+        final store = encryptedStore();
+        final entries = await store.loadEntries();
+        await store.close();
+
+        expect(byId(entries), byId(original));
+        expect(fileNames(), {
+          'diary_entries.db',
+          'diary_entries.db.unreadable-1',
+        });
+        expect(
+          await backend.isEncryptedWith('$dbPath.unreadable-1', 'old-key'),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'killed inside moveUnreadableDatabaseAside (journal moved, db not)',
+      () async {
+        await writeEncrypted(dbPath, [_entry('x')], withKey: 'old-key');
+        await writePlaintext('$dbPath.plain.bak', original);
+        // The journal had already been renamed when the app died.
+        await File('$dbPath.unreadable-1-journal').writeAsBytes([9, 9, 9]);
+
+        final store = encryptedStore();
+        final entries = await store.loadEntries();
+        await store.close();
+
+        expect(byId(entries), byId(original));
+        final names = fileNames();
+        expect(names, contains('diary_entries.db.unreadable-1-journal'));
+        final aside = names.singleWhere(
+          (n) => n.contains('.unreadable-') && !n.endsWith('-journal'),
+        );
+        expect(
+          await backend.isEncryptedWith(p.join(dir.path, aside), 'old-key'),
+          isTrue,
+        );
+        expect(names.where((n) => n.contains('.plain.bak')), isEmpty);
+      },
+    );
+  });
+
+  group('purged entry log', () {
+    test('permanent deletes and auto-purge record ids', () async {
+      final store = encryptedStore();
+      await store.saveEntries([
+        _entry('a'),
+        _entry('b'),
+        _entry('old-trash', isDeleted: true, updatedAt: DateTime.utc(2020)),
+        _entry('new-trash', isDeleted: true, updatedAt: DateTime.utc(2030)),
+      ]);
+
+      await store.permanentlyDeleteEntry('a');
+      await store.permanentlyDeleteEntries(['b']);
+      await store.deleteEntriesDeletedBefore(DateTime.utc(2025));
+      await store.close();
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(PurgedEntryLog.load(prefs), {'a', 'b', 'old-trash'});
+    });
+  });
+
   group('key-lost helpers', () {
+    test('plaintextBackupExists sees a leftover .plain.bak', () async {
+      expect(
+        await SqliteDiaryEntryStore.plaintextBackupExists(databasePath: dbPath),
+        isFalse,
+      );
+      await writePlaintext('$dbPath.plain.bak', original);
+      expect(
+        await SqliteDiaryEntryStore.plaintextBackupExists(databasePath: dbPath),
+        isTrue,
+      );
+    });
     test('encryptedDatabaseExists only for a non-plaintext file', () async {
       expect(
         await SqliteDiaryEntryStore.encryptedDatabaseExists(

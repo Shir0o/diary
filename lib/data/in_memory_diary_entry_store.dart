@@ -1,5 +1,6 @@
 import '../models/diary_entry.dart';
 import 'diary_entry_store.dart';
+import 'purged_entry_log.dart';
 
 class InMemoryDiaryEntryStore implements DiaryEntryStore {
   final List<DiaryEntry> _entries;
@@ -41,11 +42,13 @@ class InMemoryDiaryEntryStore implements DiaryEntryStore {
   @override
   Future<void> permanentlyDeleteEntry(String id) async {
     _entries.removeWhere((entry) => entry.id == id);
+    await PurgedEntryLog.record([id]);
   }
 
   @override
   Future<void> permanentlyDeleteEntries(List<String> ids) async {
     _entries.removeWhere((entry) => ids.contains(entry.id));
+    await PurgedEntryLog.record(ids);
   }
 
   @override
@@ -61,7 +64,10 @@ class InMemoryDiaryEntryStore implements DiaryEntryStore {
 
   @override
   Future<void> deleteEntriesDeletedBefore(DateTime cutoff) async {
-    _entries.removeWhere((e) => e.isDeleted && e.updatedAt.isBefore(cutoff));
+    bool purge(DiaryEntry e) => e.isDeleted && e.updatedAt.isBefore(cutoff);
+    final ids = _entries.where(purge).map((e) => e.id).toList();
+    _entries.removeWhere(purge);
+    await PurgedEntryLog.record(ids);
   }
 
   @override

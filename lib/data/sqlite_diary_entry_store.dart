@@ -6,8 +6,11 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_sqlcipher/sqflite.dart' as sqlcipher;
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/diary_entry.dart';
 import 'diary_entry_store.dart';
+import 'purged_entry_log.dart';
 
 /// Points in the plaintext → SQLCipher migration. [SqliteDiaryEntryStore]
 /// reports each one after it completes, so tests can inject a fault there.
@@ -69,6 +72,17 @@ class SqlCipherBackend {
   }
 }
 
+/// Thrown when the database file exists but can't be opened with the key:
+/// a different key, a damaged file, or not a database at all.
+class DatabaseUnreadableException implements Exception {
+  final Object cause;
+
+  const DatabaseUnreadableException(this.cause);
+
+  @override
+  String toString() => 'DatabaseUnreadableException: $cause';
+}
+
 class SqliteDiaryEntryStore implements DiaryEntryStore {
   static const _databaseName = 'diary_entries.db';
   static const _databaseVersion = 5;
@@ -77,6 +91,7 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
   static const _migratingSuffix = '.migrating';
   static const _backupSuffix = '.plain.bak';
   static const _sidecarSuffixes = ['-wal', '-shm', '-journal'];
+  static const fallbackCountPrefsKey = 'encryption_fallback_count';
 
   final String? databasePath;
   final sqflite.DatabaseFactory? databaseFactory;
@@ -102,7 +117,23 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
   /// session uses the plaintext database. The migration retries next open.
   bool get usingPlaintextFallback => _usingPlaintextFallback;
 
-  static bool get _supportsSqlCipher {
+  /// Opens the database now (running any migration), so failures surface
+  /// before the UI starts. Throws [DatabaseUnreadableException] when the file
+  /// can't be opened with the key.
+  Future<void> open() => _openDatabase();
+
+  /// SQLITE_NOTADB / wrong key. SQLCipher reports a wrong key as
+  /// "file is not a database"; sqflite_sqlcipher maps that to `open_failed`.
+  static bool isUnreadableDatabaseError(Object error) {
+    if (error is DatabaseUnreadableException) return true;
+    if (error is sqflite.DatabaseException &&
+        (error.isOpenFailedError() || error.getResultCode() == 26)) {
+      return true;
+    }
+    return error.toString().toLowerCase().contains('file is not a database');
+  }
+
+  static bool get supportsSqlCipher {
     if (kIsWeb) return false;
     return Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
   }
@@ -126,22 +157,34 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
   /// Whether a non-empty database file exists that is not plaintext SQLite,
   /// so it can only be opened with the existing key.
   static Future<bool> encryptedDatabaseExists({String? databasePath}) async {
-    if (databasePath == null && !_supportsSqlCipher) return false;
+    if (databasePath == null && !supportsSqlCipher) return false;
     final path = databasePath ?? await _defaultDatabasePath();
     final file = File(path);
     if (!await file.exists() || await file.length() == 0) return false;
     return !await hasPlaintextHeader(path);
   }
 
+  /// Whether a `.plain.bak` from an interrupted migration is next to the
+  /// database. It is plaintext, so it can be recovered without the key.
+  static Future<bool> plaintextBackupExists({String? databasePath}) async {
+    if (databasePath == null && !supportsSqlCipher) return false;
+    final path = databasePath ?? await _defaultDatabasePath();
+    return File('$path$_backupSuffix').exists();
+  }
+
   /// Renames the database and its journal files to `.unreadable-<time>`
   /// next to it. Nothing is deleted. Returns the new database path.
+  ///
+  /// Journal files go first: if the app is killed part-way, no journal is
+  /// left next to a missing database, where it could be replayed into the
+  /// next file at that path.
   static Future<String> moveUnreadableDatabaseAside({
     String? databasePath,
   }) async {
     final path = databasePath ?? await _defaultDatabasePath();
     final target =
         '$path.unreadable-${DateTime.now().toUtc().millisecondsSinceEpoch}';
-    for (final suffix in ['', ..._sidecarSuffixes]) {
+    for (final suffix in [..._sidecarSuffixes, '']) {
       final file = File('$path$suffix');
       if (await file.exists()) await file.rename('$target$suffix');
     }
@@ -189,6 +232,7 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
   Future<void> permanentlyDeleteEntry(String id) async {
     final db = await _openDatabase();
     await db.delete(_entriesTable, where: 'id = ?', whereArgs: [id]);
+    await PurgedEntryLog.record([id]);
   }
 
   @override
@@ -200,6 +244,7 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
       batch.delete(_entriesTable, where: 'id = ?', whereArgs: [id]);
     }
     await batch.commit(noResult: true);
+    await PurgedEntryLog.record(ids);
   }
 
   @override
@@ -219,11 +264,16 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
   @override
   Future<void> deleteEntriesDeletedBefore(DateTime cutoff) async {
     final db = await _openDatabase();
-    await db.delete(
+    const where = 'is_deleted = 1 AND updated_at < ?';
+    final whereArgs = [cutoff.toIso8601String()];
+    final purged = await db.query(
       _entriesTable,
-      where: 'is_deleted = 1 AND updated_at < ?',
-      whereArgs: [cutoff.toIso8601String()],
+      columns: ['id'],
+      where: where,
+      whereArgs: whereArgs,
     );
+    await db.delete(_entriesTable, where: where, whereArgs: whereArgs);
+    await PurgedEntryLog.record(purged.map((row) => row['id']! as String));
   }
 
   @override
@@ -290,7 +340,7 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
     final key = encryptionKey;
     final backend =
         _cipherBackend ??
-        (databaseFactory == null && _supportsSqlCipher
+        (databaseFactory == null && supportsSqlCipher
             ? const SqlCipherBackend()
             : null);
 
@@ -334,9 +384,44 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
 
     if (await backend.isPlaintextFile(path)) {
       _usingPlaintextFallback = true;
+      final failures = await _updateFallbackCount(increment: true);
+      debugPrint(
+        'Diary database is not encrypted this session '
+        '(migration failed $failures time(s)); retrying next launch.',
+      );
       return backend.openPlain(path, _openOptions);
     }
-    return backend.openEncrypted(path, key, _openOptions);
+    sqflite.Database? db;
+    try {
+      db = await backend.openEncrypted(path, key, _openOptions);
+      // SQLCipher only checks the key on first access.
+      await db.rawQuery('SELECT COUNT(*) FROM sqlite_master');
+    } catch (error) {
+      await _closeQuietly(db);
+      if (isUnreadableDatabaseError(error)) {
+        throw DatabaseUnreadableException(error);
+      }
+      rethrow;
+    }
+    await _updateFallbackCount(increment: false);
+    return db;
+  }
+
+  /// Counts consecutive sessions that fell back to plaintext, so Settings
+  /// can mention it once it keeps happening. Best effort.
+  Future<int> _updateFallbackCount({required bool increment}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!increment) {
+        await prefs.remove(fallbackCountPrefsKey);
+        return 0;
+      }
+      final count = (prefs.getInt(fallbackCountPrefsKey) ?? 0) + 1;
+      await prefs.setInt(fallbackCountPrefsKey, count);
+      return count;
+    } catch (_) {
+      return 0;
+    }
   }
 
   /// Puts the plaintext source back at [path] if a crash left it in
@@ -389,6 +474,8 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
     await _step(MigrationStep.migratingBuilt);
 
     await _verifyEncryptedCopy(migratingPath, key, rows, backend);
+    // The copy must be complete in its main file before it is renamed.
+    await _removeEmptyJournals(migratingPath);
     await _step(MigrationStep.migratingVerified);
 
     final backupPath = '$path$_backupSuffix';
@@ -451,8 +538,10 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
           : await backend.openEncrypted(path, key, _openOptions);
       await target.rawQuery('SELECT COUNT(*) FROM $_entriesTable');
     } catch (error) {
+      await _closeQuietly(target);
+      // Any other error may be temporary: keep both files and retry later.
+      if (!isUnreadableDatabaseError(error)) rethrow;
       debugPrint('Database next to $_backupSuffix is unreadable: $error');
-      await target?.close();
       await moveUnreadableDatabaseAside(databasePath: path);
       await File(backupPath).rename(path);
       return;
@@ -512,6 +601,13 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
     } finally {
       await db.close();
     }
+    await _removeEmptyJournals(path);
+    return rows;
+  }
+
+  /// Fails if a closed database still has data in a journal; otherwise
+  /// deletes its (empty) journal files.
+  static Future<void> _removeEmptyJournals(String path) async {
     for (final suffix in ['-wal', '-journal']) {
       final file = File('$path$suffix');
       if (await file.exists() && await file.length() > 0) {
@@ -519,7 +615,12 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
       }
     }
     await _deleteFiles(path, _sidecarSuffixes);
-    return rows;
+  }
+
+  static Future<void> _closeQuietly(sqflite.Database? db) async {
+    try {
+      await db?.close();
+    } catch (_) {}
   }
 
   Future<void> _step(MigrationStep step) async {

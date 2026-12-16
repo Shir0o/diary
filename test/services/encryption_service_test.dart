@@ -40,11 +40,55 @@ void main() {
       expect(regenerated, isNot(first));
     });
 
-    test('default storage never resets on Keystore errors', () {
+    test('default storage never resets or migrates on Keystore errors', () {
       final options = EncryptionKeyService.defaultStorage.aOptions.toMap();
 
       expect(options['resetOnError'], 'false');
-      expect(options['migrateWithBackup'], 'true');
+      // Runs on any cipher-setup error, not only algorithm changes, and can
+      // replace the wrapped key.
+      expect(options['migrateOnAlgorithmChange'], 'false');
+      expect(options['migrateWithBackup'], 'false');
+      // Same algorithms as v0.5.0, so no migration is ever needed.
+      expect(
+        options['keyCipherAlgorithm'],
+        AndroidOptions.defaultOptions.toMap()['keyCipherAlgorithm'],
+      );
+      expect(
+        options['storageCipherAlgorithm'],
+        AndroidOptions.defaultOptions.toMap()['storageCipherAlgorithm'],
+      );
+    });
+
+    test('resetStorage clears storage through a resetting instance', () async {
+      final options = EncryptionKeyService.resettingStorage.aOptions.toMap();
+      expect(options['resetOnError'], 'true');
+      expect(options['migrateOnAlgorithmChange'], 'false');
+
+      final storage = MockSecureStorage();
+      final reset = MockSecureStorage();
+      when(() => reset.deleteAll()).thenAnswer((_) async {});
+      await EncryptionKeyService(
+        storage: storage,
+        resetStorage: reset,
+      ).resetStorage();
+
+      verify(() => reset.deleteAll()).called(1);
+      verifyZeroInteractions(storage);
+    });
+
+    test('a failed reset is reported as unavailable', () async {
+      final reset = MockSecureStorage();
+      when(
+        () => reset.deleteAll(),
+      ).thenThrow(PlatformException(code: 'keystore'));
+
+      await expectLater(
+        EncryptionKeyService(
+          storage: MockSecureStorage(),
+          resetStorage: reset,
+        ).resetStorage(),
+        throwsA(isA<KeyUnavailableException>()),
+      );
     });
 
     test('a read that throws creates no key', () async {
