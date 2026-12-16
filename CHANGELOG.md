@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/Shir0o/diary/compare/v0.5.1...v0.6.0) (2026-12-16)
+
+
+### Features
+
+* **privacy:** hide diary content in the app switcher (closes [#121](https://github.com/Shir0o/diary/issues/121)) ([#122](https://github.com/Shir0o/diary/issues/122)) ([d240f95](https://github.com/Shir0o/diary/commit/d240f95143ebc7e9e4020fb78aa91bf1a96d281d))
+
 ## [0.5.1](https://github.com/Shir0o/diary/compare/v0.5.0...v0.5.1) (2026-12-16)
 
 
