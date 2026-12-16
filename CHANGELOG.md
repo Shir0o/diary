@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/Shir0o/diary/compare/v0.5.0...v0.5.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **encryption:** prevent key reset and migration data loss ([#117](https://github.com/Shir0o/diary/issues/117)) ([2439554](https://github.com/Shir0o/diary/commit/2439554d39f2b1ff35f53831f405bc2d1a904da6))
+
 ## [0.5.0](https://github.com/Shir0o/diary/compare/v0.4.1...v0.5.0) (2026-12-15)
 
 
