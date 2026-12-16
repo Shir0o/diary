@@ -95,7 +95,7 @@ class InfoScreen extends StatelessWidget {
         InfoSection(
           title: 'Privacy Policy & Notice at Collection',
           body:
-              'Last updated: December 15, 2026. This policy explains what Diary handles, why, how long it is kept, and the choices available to you. We do not sell personal information and do not use third-party advertising or analytics trackers.',
+              'Last updated: December 16, 2026. This policy explains what Diary handles, why, how long it is kept, and the choices available to you. We do not sell personal information and do not use third-party advertising or analytics trackers.',
         ),
         InfoSection(
           title: 'Data stored on your device',
@@ -107,12 +107,12 @@ class InfoScreen extends StatelessWidget {
           body:
               '• Address and reverse geocoding (optional): when you request a location name or search for an address, the app sends the relevant coordinates or search text to OpenStreetMap\'s Nominatim service at nominatim.openstreetmap.org. The developer does not operate that service or receive the response.\n'
               '• Speech-to-text (optional): dictation uses your device operating system\'s speech-recognition service. The developer does not store dictation audio.\n'
-              '• Google Sign-In and Drive sync (optional): silent sign-in at launch is skipped unless you opt into cloud sync. The app requests Google Drive drive.file access, reads/writes only its own backup files in your Drive, and encrypts backup payloads with AES-256-GCM before upload. This policy applies only if you enable sync.',
+              '• Google Sign-In and Drive backup (optional): silent sign-in at launch is skipped unless you opt into cloud sync. The backup starts only after you set a backup passphrase (at least 12 characters). It is encrypted on your device with AES-256-GCM under a random backup key; that key is protected by your passphrase (Argon2id) and by a one-time recovery code. Neither the passphrase nor the recovery code is stored or sent anywhere; the backup key is kept in platform secure storage on devices you set up. The encrypted backup is kept in the hidden app-data folder of your Google Drive (drive.appdata access), which other apps and the Drive file list do not show. The app also requests drive.file access, used only to read and then remove backups that older versions kept in visible My Drive. If you forget your passphrase and lose your recovery code and every device, nobody, including the developer, can recover the backup. This policy applies only if you enable sync.',
         ),
         InfoSection(
           title: 'Retention and your rights',
           body:
-              'Entries stay on your device until you delete them, empty Trash, or auto-delete removes trashed entries after the retention period you choose (7, 30, or 90 days). Cloud backups stay in your Google Drive app folder until you delete all data in Settings or remove them yourself. You can export all entries (including archived and trashed) with photo attachments and delete all local and Google Drive data from Settings → Privacy & data. For other requests or questions, open an issue at https://github.com/Shir0o/diary/issues (see SECURITY.md for sensitive reports).',
+              'Entries stay on your device until you delete them, empty Trash, or auto-delete removes trashed entries after the retention period you choose (7, 30, or 90 days). Cloud backups stay in your Google Drive\'s hidden app-data folder until you delete all data in Settings, replace the cloud backup, or disconnect Diary from your Google account (Drive settings → Manage apps), which removes its hidden app data. You can export all entries (including archived and trashed) with photo attachments and delete all local and Google Drive data from Settings → Privacy & data. For other requests or questions, open an issue at https://github.com/Shir0o/diary/issues (see SECURITY.md for sensitive reports).',
         ),
       ],
     );

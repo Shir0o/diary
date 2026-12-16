@@ -27,6 +27,7 @@ dependencies:
   http: ^1.7.0
   image_picker: ^1.2.4
   path_provider: ^2.1.6
+  pointycastle: ^3.9.1
   speech_to_text: ^7.5.0
 dev_dependencies:
   flutter_test:

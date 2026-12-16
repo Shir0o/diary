@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:diary/screens/settings_screen.dart';
@@ -49,6 +50,7 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
     mockGoogleSignIn = MockGoogleSignIn();
     mockAccount = MockGoogleSignInAccount();
     mockSecurityService = MockSecurityService();
@@ -244,6 +246,33 @@ void main() {
     expect(find.text('Syncing…'), findsNothing);
   });
 
+  testWidgets('Replace cloud backup asks before doing anything', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+    authService = AuthService(
+      googleSignIn: mockGoogleSignIn,
+      initialUser: mockAccount,
+    );
+
+    await tester.pumpWidget(createWidgetUnderTest());
+    await tester.pumpAndSettle();
+    // No backup key on this device yet: no passphrase to change.
+    expect(find.text('Change backup passphrase'), findsNothing);
+
+    await tester.tap(find.text('Replace cloud backup with this device'));
+    await tester.pumpAndSettle();
+    expect(find.text('Replace cloud backup?'), findsOneWidget);
+    expect(find.textContaining("can't be undone"), findsOneWidget);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Replace cloud backup?'), findsNothing);
+    expect(find.text('Set a backup passphrase'), findsNothing);
+  });
+
   testWidgets('Privacy & data section exposes policy, export, and deletion', (
     tester,
   ) async {
@@ -346,6 +375,10 @@ void main() {
       SharedPreferences.setMockInitialValues({
         SqliteDiaryEntryStore.fallbackCountPrefsKey: failures,
       });
+      // The notice sits below the cloud card, past the default viewport.
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
       await tester.pumpWidget(
         MaterialApp(
           home: SettingsScreen(

@@ -42,7 +42,9 @@ class AuthService {
 
   GoogleSignInAccount? get currentUser => _currentUser;
 
-  DriveService get driveService => DriveService(
+  /// One instance, so a manual sync and auto-sync share the in-flight run
+  /// instead of racing to create the first backup.
+  late final DriveService driveService = DriveService(
     _googleSignIn,
     currentUserProvider: () => currentUser,
     encryptionKey: _encryptionKey,
