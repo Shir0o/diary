@@ -424,6 +424,104 @@ void main() {
       },
     );
 
+    group('local count guard', () {
+      DiaryEntry entry(String id, {bool isDeleted = false}) => DiaryEntry(
+        id: id,
+        date: DateTime(2026, 5, 1, 9),
+        title: 'Entry $id',
+        content: 'Content $id',
+        mood: '📝',
+        isDeleted: isDeleted,
+        updatedAt: DateTime.utc(2026, 5, 1, 9),
+      );
+
+      test(
+        'a shrunken local set is merged, not uploaded over the backup',
+        () async {
+          final service = DriveService(
+            mockGoogleSignIn,
+            testClient: mockClient,
+          );
+          await service.sync(
+            InMemoryDiaryEntryStore([entry('1'), entry('2'), entry('3')]),
+          );
+          final prefs = await SharedPreferences.getInstance();
+          expect(prefs.getInt('last_remote_count'), 3);
+
+          // Local data was lost (e.g. an interrupted migration) and the user
+          // then wrote one new entry, which counts as a local change.
+          final emptied = InMemoryDiaryEntryStore();
+          await emptied.upsertEntry(
+            entry('new').copyWith(updatedAt: DateTime.now().toUtc()),
+          );
+          await service.sync(emptied);
+
+          final remoteIds = DiaryEntryStore.fromJSONL(
+            remoteJsonl!,
+          ).map((e) => e.id).toSet();
+          expect(remoteIds, {'1', '2', '3', 'new'});
+          expect((await emptied.loadEntries()).map((e) => e.id).toSet(), {
+            '1',
+            '2',
+            '3',
+            'new',
+          });
+          expect(prefs.getInt('last_remote_count'), 4);
+        },
+      );
+
+      test('a shrunken local set without local changes is restored', () async {
+        final service = DriveService(mockGoogleSignIn, testClient: mockClient);
+        await service.sync(InMemoryDiaryEntryStore([entry('1'), entry('2')]));
+
+        final emptied = InMemoryDiaryEntryStore();
+        await service.sync(emptied);
+
+        expect((await emptied.loadEntries()).map((e) => e.id).toSet(), {
+          '1',
+          '2',
+        });
+      });
+
+      test('entries emptied from the trash stay deleted', () async {
+        final store = InMemoryDiaryEntryStore([
+          entry('kept'),
+          entry('trashed', isDeleted: true),
+        ]);
+        final service = DriveService(mockGoogleSignIn, testClient: mockClient);
+        await service.sync(store);
+
+        await store.permanentlyDeleteEntries(['trashed']);
+        await service.sync(store);
+
+        expect((await store.loadEntries()).map((e) => e.id), ['kept']);
+        expect(DiaryEntryStore.fromJSONL(remoteJsonl!).map((e) => e.id), [
+          'kept',
+        ]);
+      });
+
+      test('no recorded count (first sync after update) merges', () async {
+        remoteExists = true;
+        remoteVersion = '7';
+        remoteJsonl = DiaryEntryStore.toJSONL([entry('remote-only')]);
+        SharedPreferences.setMockInitialValues({
+          'last_remote_version': '7',
+          'last_synced_at': DateTime.utc(2026, 5, 2).toIso8601String(),
+        });
+        final store = InMemoryDiaryEntryStore([
+          entry('local').copyWith(updatedAt: DateTime.now().toUtc()),
+        ]);
+        final service = DriveService(mockGoogleSignIn, testClient: mockClient);
+
+        await service.sync(store);
+
+        expect(
+          DiaryEntryStore.fromJSONL(remoteJsonl!).map((e) => e.id).toSet(),
+          {'remote-only', 'local'},
+        );
+      });
+    });
+
     test(
       'deleteRemoteBackup removes Drive backup and clears sync state',
       () async {
@@ -447,6 +545,7 @@ void main() {
         expect(prefs.getString('last_synced_at'), isNull);
         expect(prefs.getString('last_remote_etag'), isNull);
         expect(prefs.getString('last_remote_version'), isNull);
+        expect(prefs.getInt('last_remote_count'), isNull);
       },
     );
   });

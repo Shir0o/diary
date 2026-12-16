@@ -3,23 +3,78 @@ import 'dart:convert';
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+/// Thrown when secure storage cannot be read or written right now (for
+/// example a transient Keystore/Keychain error). The key may still exist, so
+/// callers must not create a new one; they should offer a retry instead.
+class KeyUnavailableException implements Exception {
+  final Object? cause;
+
+  const KeyUnavailableException([this.cause]);
+
+  @override
+  String toString() => 'KeyUnavailableException: $cause';
+}
+
+/// Thrown when the stored key is gone but an encrypted database still exists.
+/// A new key would not open that database, so the app must not create one
+/// silently.
+class KeyLostException implements Exception {
+  const KeyLostException();
+
+  @override
+  String toString() => 'KeyLostException';
+}
+
 /// Generates and stores the app's 256-bit encryption key in platform secure
 /// storage (Android Keystore / iOS Keychain).
 class EncryptionKeyService {
   static const String storageKey = 'diary_encryption_key';
 
+  /// `resetOnError` defaults to `true` in flutter_secure_storage 11.x, which
+  /// wipes every stored value on any Keystore error. That would silently
+  /// replace the database key, so it is turned off here.
+  static const FlutterSecureStorage defaultStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions(resetOnError: false, migrateWithBackup: true),
+  );
+
   final FlutterSecureStorage _storage;
 
   EncryptionKeyService({FlutterSecureStorage? storage})
-    : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? defaultStorage;
 
-  Future<String> getOrCreateKey() async {
-    final existing = await _storage.read(key: storageKey);
+  /// Returns the stored key, or creates one when none exists yet.
+  ///
+  /// Throws [KeyUnavailableException] when secure storage fails, and
+  /// [KeyLostException] when no key is stored but [encryptedDatabaseExists]
+  /// is true. Neither case creates a key.
+  Future<String> getOrCreateKey({bool encryptedDatabaseExists = false}) async {
+    final existing = await _read();
     if (existing != null && existing.isNotEmpty) return existing;
+    if (encryptedDatabaseExists) throw const KeyLostException();
+    return createKey();
+  }
 
+  /// Creates a new key, writes it and reads it back before returning it.
+  Future<String> createKey() async {
     final key = enc.Key.fromSecureRandom(32).base64;
-    await _storage.write(key: storageKey, value: key);
+    try {
+      await _storage.write(key: storageKey, value: key);
+    } catch (e) {
+      throw KeyUnavailableException(e);
+    }
+    final stored = await _read();
+    if (stored != key) {
+      throw const KeyUnavailableException('Key read-back did not match.');
+    }
     return key;
+  }
+
+  Future<String?> _read() async {
+    try {
+      return await _storage.read(key: storageKey);
+    } catch (e) {
+      throw KeyUnavailableException(e);
+    }
   }
 
   Future<void> deleteKey() => _storage.delete(key: storageKey);

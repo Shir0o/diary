@@ -187,6 +187,7 @@ class DriveService {
 
         // Upload merged entries to new diary.jsonl file
         final result = await _uploadNewFile(client, mergedEntries);
+        await _recordUploadedCount(prefs, mergedEntries);
 
         // Update sync state
         await prefs.setString(
@@ -210,6 +211,7 @@ class DriveService {
         // No legacy file, no remote file -> upload local entries
         final localEntries = await entryStore.loadEntries();
         final result = await _uploadNewFile(client, localEntries);
+        await _recordUploadedCount(prefs, localEntries);
 
         await prefs.setString(
           '${_prefPrefix}last_synced_at',
@@ -236,10 +238,21 @@ class DriveService {
     final remoteVersion = remoteFile.version;
     final remoteModified = remoteFile.modifiedTime;
 
-    if (remoteVersion != null && remoteVersion == lastRemoteVersion) {
+    // Fewer local entries than were last uploaded (or no count recorded yet)
+    // can mean local data was lost, e.g. by an interrupted migration. Never
+    // let such a set replace the backup: download and merge instead.
+    final lastRemoteCount = prefs.getInt('${_prefPrefix}last_remote_count');
+    final localEntriesBeforeSync = await entryStore.loadEntries();
+    final localShrank =
+        lastRemoteCount == null ||
+        localEntriesBeforeSync.length < lastRemoteCount;
+
+    if (remoteVersion != null &&
+        remoteVersion == lastRemoteVersion &&
+        !localShrank) {
       // Remote unchanged since last sync.
       // Check if we have local changes: entries with updatedAt > lastSyncedAt
-      final localEntries = await entryStore.loadEntries();
+      final localEntries = localEntriesBeforeSync;
       final hasLocalChanges = localEntries.any(
         (entry) => entry.updatedAt.isAfter(lastSyncedAt),
       );
@@ -255,6 +268,7 @@ class DriveService {
         lastRemoteEtag ?? '',
         localEntries,
       );
+      await _recordUploadedCount(prefs, localEntries);
       await prefs.setString(
         '${_prefPrefix}last_synced_at',
         syncStartTime.toIso8601String(),
@@ -284,9 +298,17 @@ class DriveService {
 
     final rawContent = await utf8.decodeStream(remoteMedia.stream);
     final remoteContent = _cipher?.decryptOrLegacy(rawContent) ?? rawContent;
-    final remoteEntries = DiaryEntryStore.fromJSONL(remoteContent);
+    var remoteEntries = DiaryEntryStore.fromJSONL(remoteContent);
 
     final localEntries = await entryStore.loadEntries();
+    if (localShrank) {
+      // Entries emptied from the trash also lower the count. Keep them gone
+      // instead of restoring them from the backup.
+      final localIds = localEntries.map((entry) => entry.id).toSet();
+      remoteEntries = remoteEntries
+          .where((entry) => !entry.isDeleted || localIds.contains(entry.id))
+          .toList();
+    }
     final mergedEntries = DiaryEntryStore.merge(localEntries, remoteEntries);
 
     // Save to local database
@@ -299,6 +321,7 @@ class DriveService {
       client.responseEtag ?? lastRemoteEtag ?? '',
       mergedEntries,
     );
+    await _recordUploadedCount(prefs, mergedEntries);
 
     await prefs.setString(
       '${_prefPrefix}last_synced_at',
@@ -317,6 +340,13 @@ class DriveService {
       );
     }
     return SyncResult(SyncOutcome.uploaded, result.modifiedTime);
+  }
+
+  Future<void> _recordUploadedCount(
+    SharedPreferences prefs,
+    List<DiaryEntry> entries,
+  ) {
+    return prefs.setInt('${_prefPrefix}last_remote_count', entries.length);
   }
 
   String _encodeEntries(List<DiaryEntry> entries) {
@@ -387,6 +417,7 @@ class DriveService {
     await prefs.remove('${_prefPrefix}last_synced_at');
     await prefs.remove('${_prefPrefix}last_remote_etag');
     await prefs.remove('${_prefPrefix}last_remote_version');
+    await prefs.remove('${_prefPrefix}last_remote_count');
     await prefs.remove('${_prefPrefix}last_sync_at');
   }
 

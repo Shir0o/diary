@@ -17,6 +17,7 @@ import 'screens/archive_screen.dart';
 import 'screens/trash_screen.dart';
 import 'screens/biometric_lock_screen.dart';
 import 'screens/onboarding_screen.dart';
+import 'screens/storage_recovery_screen.dart';
 import 'screens/entry_detail_screen.dart';
 import 'models/diary_entry.dart';
 import 'widgets/side_drawer.dart';
@@ -30,8 +31,39 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
   await dotenv.load(fileName: '.env', isOptional: true);
+  await _launch();
+}
 
-  final encryptionKey = await EncryptionKeyService().getOrCreateKey();
+Future<void> _launch() async {
+  final String encryptionKey;
+  try {
+    encryptionKey = await EncryptionKeyService().getOrCreateKey(
+      encryptedDatabaseExists:
+          await SqliteDiaryEntryStore.encryptedDatabaseExists(),
+    );
+  } on KeyLostException {
+    runApp(
+      StorageRecoveryApp(
+        problem: StorageProblem.keyLost,
+        onRetry: _launch,
+        onStartFresh: () async {
+          await SqliteDiaryEntryStore.moveUnreadableDatabaseAside();
+          await _launch();
+        },
+      ),
+    );
+    return;
+  } on KeyUnavailableException catch (error) {
+    debugPrint('Secure storage unavailable: $error');
+    runApp(
+      const StorageRecoveryApp(
+        problem: StorageProblem.keyUnavailable,
+        onRetry: _launch,
+      ),
+    );
+    return;
+  }
+
   final authService = AuthService(encryptionKey: encryptionKey);
   await authService.initialize();
   await authService.silentSignInIfOptedIn();
