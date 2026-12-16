@@ -98,7 +98,10 @@ void main() {
     authenticationEventsController.close();
   });
 
-  Widget createWidgetUnderTest({ValueChanged<String>? onNavigateToScreen}) {
+  Widget createWidgetUnderTest({
+    ValueChanged<String>? onNavigateToScreen,
+    ValueChanged<bool>? onLockChanged,
+  }) {
     return MaterialApp(
       home: SettingsScreen(
         onBackPressed: () {},
@@ -108,6 +111,7 @@ void main() {
         entryStore: mockEntryStore,
         dataRightsService: mockDataRightsService,
         onNavigateToScreen: onNavigateToScreen,
+        onLockChanged: onLockChanged,
       ),
     );
   }
@@ -366,4 +370,21 @@ void main() {
       );
     });
   }
+
+  testWidgets('toggling the biometric lock reports the new state', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final changes = <bool>[];
+    await tester.pumpWidget(createWidgetUnderTest(onLockChanged: changes.add));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(Switch).at(0));
+    await tester.pumpAndSettle();
+
+    expect(changes, [true]);
+  });
 }
