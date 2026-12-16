@@ -26,6 +26,7 @@ class SettingsScreen extends StatefulWidget {
   final ValueChanged<String>? onNavigateToScreen;
   final DataRightsService? dataRightsService;
   final bool isLoading;
+  final ValueChanged<bool>? onLockChanged;
 
   const SettingsScreen({
     super.key,
@@ -38,6 +39,7 @@ class SettingsScreen extends StatefulWidget {
     this.onNavigateToScreen,
     this.dataRightsService,
     this.isLoading = false,
+    this.onLockChanged,
   });
 
   @override
@@ -158,6 +160,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
 
     await widget.securityService.setBiometricLockEnabled(enabled);
+    widget.onLockChanged?.call(enabled);
     if (mounted) {
       setState(() {
         _biometricLock = enabled;
