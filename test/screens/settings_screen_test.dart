@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -11,6 +12,7 @@ import 'package:diary/services/security_service.dart';
 import 'package:diary/services/theme_service.dart';
 import 'package:diary/config/app_theme.dart';
 import 'package:diary/data/diary_entry_store.dart';
+import 'package:diary/data/sqlite_diary_entry_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class MockGoogleSignIn extends Mock implements GoogleSignIn {}
@@ -24,6 +26,11 @@ class MockThemeService extends Mock implements ThemeService {}
 class MockDiaryEntryStore extends Mock implements DiaryEntryStore {}
 
 class MockDataRightsService extends Mock implements DataRightsService {}
+
+class _FallbackStore extends SqliteDiaryEntryStore {
+  @override
+  bool get usingPlaintextFallback => true;
+}
 
 void main() {
   setUpAll(() {
@@ -316,6 +323,8 @@ void main() {
     await tester.tap(find.text('Delete all data'));
     await tester.pumpAndSettle();
     expect(find.text('Delete all data?'), findsOneWidget);
+    // Signed out: the Drive backup stays and a later sync restores it.
+    expect(find.textContaining('Google Drive backup is kept'), findsOneWidget);
 
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
@@ -329,4 +338,32 @@ void main() {
     expect(syncCompleted, isTrue);
     expect(find.text('All data deleted.'), findsOneWidget);
   });
+
+  for (final failures in [2, 3]) {
+    testWidgets('plaintext fallback notice after $failures failures', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        SqliteDiaryEntryStore.fallbackCountPrefsKey: failures,
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SettingsScreen(
+            onBackPressed: () {},
+            authService: authService,
+            securityService: mockSecurityService,
+            themeService: mockThemeService,
+            entryStore: _FallbackStore(),
+            dataRightsService: mockDataRightsService,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining("Encryption isn't active", skipOffstage: false),
+        failures >= 3 ? findsOneWidget : findsNothing,
+      );
+    });
+  }
 }

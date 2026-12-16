@@ -1,8 +1,12 @@
 import 'dart:convert';
 
 import 'package:diary/services/encryption_service.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+class MockSecureStorage extends Mock implements FlutterSecureStorage {}
 
 void main() {
   group('EncryptionKeyService', () {
@@ -34,6 +38,137 @@ void main() {
       expect(store.containsKey(EncryptionKeyService.storageKey), isFalse);
       final regenerated = await service.getOrCreateKey();
       expect(regenerated, isNot(first));
+    });
+
+    test('default storage never resets or migrates on Keystore errors', () {
+      final options = EncryptionKeyService.defaultStorage.aOptions.toMap();
+
+      expect(options['resetOnError'], 'false');
+      // Runs on any cipher-setup error, not only algorithm changes, and can
+      // replace the wrapped key.
+      expect(options['migrateOnAlgorithmChange'], 'false');
+      expect(options['migrateWithBackup'], 'false');
+      // Same algorithms as v0.5.0, so no migration is ever needed.
+      expect(
+        options['keyCipherAlgorithm'],
+        AndroidOptions.defaultOptions.toMap()['keyCipherAlgorithm'],
+      );
+      expect(
+        options['storageCipherAlgorithm'],
+        AndroidOptions.defaultOptions.toMap()['storageCipherAlgorithm'],
+      );
+    });
+
+    test('resetStorage clears storage through a resetting instance', () async {
+      final options = EncryptionKeyService.resettingStorage.aOptions.toMap();
+      expect(options['resetOnError'], 'true');
+      expect(options['migrateOnAlgorithmChange'], 'false');
+
+      final storage = MockSecureStorage();
+      final reset = MockSecureStorage();
+      when(() => reset.deleteAll()).thenAnswer((_) async {});
+      await EncryptionKeyService(
+        storage: storage,
+        resetStorage: reset,
+      ).resetStorage();
+
+      verify(() => reset.deleteAll()).called(1);
+      verifyZeroInteractions(storage);
+    });
+
+    test('a failed reset is reported as unavailable', () async {
+      final reset = MockSecureStorage();
+      when(
+        () => reset.deleteAll(),
+      ).thenThrow(PlatformException(code: 'keystore'));
+
+      await expectLater(
+        EncryptionKeyService(
+          storage: MockSecureStorage(),
+          resetStorage: reset,
+        ).resetStorage(),
+        throwsA(isA<KeyUnavailableException>()),
+      );
+    });
+
+    test('a read that throws creates no key', () async {
+      final storage = MockSecureStorage();
+      when(
+        () => storage.read(key: EncryptionKeyService.storageKey),
+      ).thenThrow(PlatformException(code: 'keystore'));
+      final service = EncryptionKeyService(storage: storage);
+
+      await expectLater(
+        service.getOrCreateKey(),
+        throwsA(isA<KeyUnavailableException>()),
+      );
+      verifyNever(
+        () => storage.write(
+          key: any(named: 'key'),
+          value: any(named: 'value'),
+        ),
+      );
+    });
+
+    test(
+      'a missing key with an encrypted database is reported as lost',
+      () async {
+        final service = EncryptionKeyService();
+
+        await expectLater(
+          service.getOrCreateKey(encryptedDatabaseExists: true),
+          throwsA(isA<KeyLostException>()),
+        );
+        expect(store, isEmpty);
+      },
+    );
+
+    test('an existing key is returned even when the database exists', () async {
+      store[EncryptionKeyService.storageKey] = 'existing';
+      final service = EncryptionKeyService();
+
+      expect(
+        await service.getOrCreateKey(encryptedDatabaseExists: true),
+        'existing',
+      );
+    });
+
+    test('a key that does not read back is not used', () async {
+      final storage = MockSecureStorage();
+      when(
+        () => storage.read(key: EncryptionKeyService.storageKey),
+      ).thenAnswer((_) async => null);
+      when(
+        () => storage.write(
+          key: EncryptionKeyService.storageKey,
+          value: any(named: 'value'),
+        ),
+      ).thenAnswer((_) async {});
+      final service = EncryptionKeyService(storage: storage);
+
+      await expectLater(
+        service.getOrCreateKey(),
+        throwsA(isA<KeyUnavailableException>()),
+      );
+    });
+
+    test('a failed write is reported as unavailable', () async {
+      final storage = MockSecureStorage();
+      when(
+        () => storage.read(key: EncryptionKeyService.storageKey),
+      ).thenAnswer((_) async => null);
+      when(
+        () => storage.write(
+          key: EncryptionKeyService.storageKey,
+          value: any(named: 'value'),
+        ),
+      ).thenThrow(PlatformException(code: 'keystore'));
+      final service = EncryptionKeyService(storage: storage);
+
+      await expectLater(
+        service.getOrCreateKey(),
+        throwsA(isA<KeyUnavailableException>()),
+      );
     });
   });
 

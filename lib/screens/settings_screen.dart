@@ -1,8 +1,10 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../helpers/font_helper.dart';
 import '../services/auth_service.dart';
 import '../services/data_rights_service.dart';
@@ -11,6 +13,7 @@ import '../services/security_service.dart';
 import '../services/theme_service.dart';
 import '../config/app_theme.dart';
 import '../data/diary_entry_store.dart';
+import '../data/sqlite_diary_entry_store.dart';
 import '../widgets/skeleton_loader.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -54,6 +57,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   int _trashRetentionDays = 30;
   bool _isExporting = false;
   bool _isDeletingData = false;
+  int _encryptionFallbackCount = 0;
   late final TextEditingController _nameController;
   late final DataRightsService _dataRightsService;
 
@@ -114,8 +118,11 @@ class _SettingsScreenState extends State<SettingsScreen>
         prefs.getBool(AuthService.autoSyncPreferenceKey) ?? false;
     final autoDelete = prefs.getBool('auto_delete_trash') ?? true;
     final retentionDays = prefs.getInt('trash_retention_days') ?? 30;
+    final fallbackCount =
+        prefs.getInt(SqliteDiaryEntryStore.fallbackCountPrefsKey) ?? 0;
     if (mounted) {
       setState(() {
+        _encryptionFallbackCount = fallbackCount;
         _biometricLock = enabled;
         _autoBackup = autoSyncEnabled;
         _lastSyncAt = lastSyncIso != null
@@ -439,6 +446,10 @@ class _SettingsScreenState extends State<SettingsScreen>
 
                               _buildSectionHeader('PRIVACY & DATA'),
                               _buildSettingsCard(brightness, palette, [
+                                if (_showEncryptionFallback) ...[
+                                  _buildEncryptionFallbackNotice(brightness),
+                                  const Divider(height: 1),
+                                ],
                                 _buildActionItem(
                                   brightness,
                                   palette,
@@ -688,6 +699,42 @@ class _SettingsScreenState extends State<SettingsScreen>
           iconColor: Colors.red[600],
         ),
       ],
+    );
+  }
+
+  /// Encryption has failed this many launches in a row before Settings says so.
+  static const _fallbackNoticeThreshold = 3;
+
+  bool get _showEncryptionFallback {
+    final store = widget.entryStore;
+    return store is SqliteDiaryEntryStore &&
+        store.usingPlaintextFallback &&
+        _encryptionFallbackCount >= _fallbackNoticeThreshold;
+  }
+
+  Widget _buildEncryptionFallbackNotice(Brightness brightness) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.lock_open_outlined, color: Colors.orange[700], size: 22),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              "Encryption isn't active yet. Setting it up has failed "
+              '$_encryptionFallbackCount times, so your entries are stored '
+              'unencrypted on this device for now. Diary tries again each '
+              'time it starts.',
+              style: safeGoogleFont(
+                'Quicksand',
+                fontSize: 13,
+                color: AppTheme.getHeadingColor(brightness),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1012,10 +1059,16 @@ class _SettingsScreenState extends State<SettingsScreen>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete all data?'),
-        content: const Text(
-          'This permanently deletes all diary entries and attachments on this '
-          'device and, if you are signed in, your Google Drive backup. This '
-          'cannot be undone.',
+        content: Text(
+          widget.authService.currentUser != null
+              ? 'This permanently deletes all diary entries and attachments '
+                    'on this device and your Google Drive backup. This cannot '
+                    'be undone.'
+              : 'This permanently deletes all diary entries and attachments '
+                    'on this device. This cannot be undone.\n\nYou are signed '
+                    'out, so your Google Drive backup is kept. If you sign in '
+                    'and sync again, everything in it comes back to this '
+                    'device.',
         ),
         actions: [
           TextButton(

@@ -1,8 +1,10 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'data/diary_entry_store.dart';
 import 'data/sqlite_diary_entry_store.dart';
 import 'screens/timeline_screen.dart';
@@ -17,6 +19,7 @@ import 'screens/archive_screen.dart';
 import 'screens/trash_screen.dart';
 import 'screens/biometric_lock_screen.dart';
 import 'screens/onboarding_screen.dart';
+import 'screens/storage_recovery_screen.dart';
 import 'screens/entry_detail_screen.dart';
 import 'models/diary_entry.dart';
 import 'widgets/side_drawer.dart';
@@ -30,8 +33,70 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
   await dotenv.load(fileName: '.env', isOptional: true);
+  await _launch();
+}
 
-  final encryptionKey = await EncryptionKeyService().getOrCreateKey();
+/// Consecutive launches where secure storage failed; after a few, the
+/// recovery screen offers a storage reset.
+int _unlockFailures = 0;
+
+Future<void> _launch() async {
+  final keyService = EncryptionKeyService();
+  final String encryptionKey;
+  final SqliteDiaryEntryStore entryStore;
+  try {
+    encryptionKey = await keyService.getOrCreateKey(
+      encryptedDatabaseExists:
+          await SqliteDiaryEntryStore.encryptedDatabaseExists(),
+    );
+    _unlockFailures = 0;
+    entryStore = SqliteDiaryEntryStore(encryptionKey: encryptionKey);
+    // Open (and migrate) before the UI starts, so a database that can't be
+    // read shows the recovery screen instead of an endless spinner.
+    if (SqliteDiaryEntryStore.supportsSqlCipher) await entryStore.open();
+  } on KeyLostException {
+    runApp(
+      StorageRecoveryApp(
+        problem: StorageProblem.keyLost,
+        olderCopyAvailable: await SqliteDiaryEntryStore.plaintextBackupExists(),
+        onRetry: _launch,
+        onStartFresh: _startFresh,
+      ),
+    );
+    return;
+  } on KeyUnavailableException catch (error) {
+    _unlockFailures++;
+    debugPrint('Secure storage unavailable ($_unlockFailures): $error');
+    runApp(
+      StorageRecoveryApp(
+        problem: StorageProblem.keyUnavailable,
+        failedAttempts: _unlockFailures,
+        onRetry: _launch,
+        onResetStorage: () => _resetStorageAndStartFresh(keyService),
+      ),
+    );
+    return;
+  } on DatabaseUnreadableException catch (error) {
+    debugPrint('Diary database unreadable: $error');
+    runApp(
+      const StorageRecoveryApp(
+        problem: StorageProblem.databaseUnreadable,
+        onRetry: _launch,
+        onStartFresh: _startFresh,
+      ),
+    );
+    return;
+  } catch (error, stackTrace) {
+    debugPrint('Diary could not open its storage: $error\n$stackTrace');
+    runApp(
+      const StorageRecoveryApp(
+        problem: StorageProblem.openFailed,
+        onRetry: _launch,
+      ),
+    );
+    return;
+  }
+
   final authService = AuthService(encryptionKey: encryptionKey);
   await authService.initialize();
   await authService.silentSignInIfOptedIn();
@@ -41,12 +106,32 @@ Future<void> main() async {
 
   runApp(
     DiaryApp(
+      entryStore: entryStore,
       authService: authService,
       securityService: securityService,
       themeService: themeService,
       encryptionKey: encryptionKey,
     ),
   );
+}
+
+/// Moves the unreadable database aside (it is kept, not deleted) and opens
+/// an empty diary.
+Future<void> _startFresh() async {
+  await SqliteDiaryEntryStore.moveUnreadableDatabaseAside();
+  await _launch();
+}
+
+/// For a Keystore key that stays unusable (for example after a
+/// device-to-device transfer). Storage is reset first: if the app is killed
+/// before the database is moved, the next launch sees "key lost" and still
+/// offers Start fresh, so nothing is overwritten.
+Future<void> _resetStorageAndStartFresh(EncryptionKeyService keyService) async {
+  await keyService.resetStorage();
+  if (await SqliteDiaryEntryStore.encryptedDatabaseExists()) {
+    await SqliteDiaryEntryStore.moveUnreadableDatabaseAside();
+  }
+  await _launch();
 }
 
 class DiaryApp extends StatelessWidget {
