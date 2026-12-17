@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/Shir0o/diary/compare/v0.6.0...v0.7.0) (2026-12-17)
+
+
+### Features
+
+* **privacy:** close encryption, deletion, Drive cleanup, and notice gaps (closes [#119](https://github.com/Shir0o/diary/issues/119)) ([#124](https://github.com/Shir0o/diary/issues/124)) ([7f700b7](https://github.com/Shir0o/diary/commit/7f700b7ecea500ac17fcebee343c5b4a892df726))
+
 ## [0.6.0](https://github.com/Shir0o/diary/compare/v0.5.1...v0.6.0) (2026-12-16)
 
 
