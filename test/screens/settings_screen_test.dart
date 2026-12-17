@@ -7,14 +7,18 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:diary/screens/settings_screen.dart';
+import 'package:diary/services/backup_codec.dart';
 import 'package:diary/services/auth_service.dart';
 import 'package:diary/services/data_rights_service.dart';
+import 'package:diary/services/drive_service.dart';
 import 'package:diary/services/security_service.dart';
 import 'package:diary/services/theme_service.dart';
 import 'package:diary/config/app_theme.dart';
 import 'package:diary/data/diary_entry_store.dart';
 import 'package:diary/data/sqlite_diary_entry_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/fake_drive.dart';
 
 class MockGoogleSignIn extends Mock implements GoogleSignIn {}
 
@@ -28,14 +32,22 @@ class MockDiaryEntryStore extends Mock implements DiaryEntryStore {}
 
 class MockDataRightsService extends Mock implements DataRightsService {}
 
+class MockDriveService extends Mock implements DriveService {}
+
 class _FallbackStore extends SqliteDiaryEntryStore {
   @override
   bool get usingPlaintextFallback => true;
 }
 
 void main() {
-  setUpAll(() {
+  late NewBackupKey fallbackKey;
+  setUpAll(() async {
     registerFallbackValue(ThemeMode.system);
+    fallbackKey = await BackupCodec.createKey(
+      'correct horse battery',
+      params: const KdfParams(memoryKib: KdfParams.minMemoryKib, iterations: 1),
+    );
+    registerFallbackValue(fallbackKey.material);
   });
 
   late MockGoogleSignIn mockGoogleSignIn;
@@ -104,6 +116,7 @@ void main() {
   Widget createWidgetUnderTest({
     ValueChanged<String>? onNavigateToScreen,
     ValueChanged<bool>? onLockChanged,
+    DriveService? driveService,
   }) {
     return MaterialApp(
       home: SettingsScreen(
@@ -113,6 +126,7 @@ void main() {
         themeService: mockThemeService,
         entryStore: mockEntryStore,
         dataRightsService: mockDataRightsService,
+        driveService: driveService,
         onNavigateToScreen: onNavigateToScreen,
         onLockChanged: onLockChanged,
       ),
@@ -265,7 +279,7 @@ void main() {
     await tester.pumpWidget(createWidgetUnderTest());
     await tester.pumpAndSettle();
     // No backup key on this device yet: no passphrase to change.
-    expect(find.text('Change backup passphrase'), findsNothing);
+    expect(find.text('Change passphrase and rotate key'), findsNothing);
 
     await tester.tap(find.text('Replace cloud backup with this device'));
     await tester.pumpAndSettle();
@@ -277,6 +291,73 @@ void main() {
     expect(find.text('Replace cloud backup?'), findsNothing);
     expect(find.text('Set a backup passphrase'), findsNothing);
   });
+
+  testWidgets(
+    'Change passphrase and rotate key uploads and shows the new code',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+      authService = AuthService(
+        googleSignIn: mockGoogleSignIn,
+        initialUser: mockAccount,
+      );
+      final initial = fallbackKey;
+      final keyStore = InMemoryBackupKeyStore(initial.material);
+      final mockDrive = MockDriveService();
+      BackupKeyMaterial? uploaded;
+      when(() => mockDrive.keyStore).thenReturn(keyStore);
+      when(() => mockDrive.rotateBackupKey(mockEntryStore, any())).thenAnswer((
+        invocation,
+      ) async {
+        uploaded = invocation.positionalArguments[1] as BackupKeyMaterial;
+        await keyStore.write(uploaded!);
+        return SyncResult(SyncOutcome.uploaded, DateTime.utc(2026, 12, 17));
+      });
+
+      await tester.pumpWidget(createWidgetUnderTest(driveService: mockDrive));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Change passphrase and rotate key'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('backup-passphrase')),
+        'a rotated passphrase',
+      );
+      await tester.enterText(
+        find.byKey(const Key('backup-passphrase-confirm')),
+        'a rotated passphrase',
+      );
+      await tester.tap(find.text('Continue'));
+      await tester.pump();
+      for (
+        var i = 0;
+        i < 40 && find.text('Save your recovery code').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 250)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Save your recovery code'), findsOneWidget);
+      expect(find.text('Cancel'), findsNothing);
+
+      await tester.tap(find.byType(Checkbox));
+      await tester.pump();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      expect(uploaded, isNotNull);
+      expect(keyStore.material!.keyId, uploaded!.keyId);
+      expect(keyStore.material!.keyId, isNot(initial.material.keyId));
+      expect(
+        find.textContaining('Passphrase changed and backup key rotated'),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('Privacy & data section exposes policy, export, and deletion', (
     tester,

@@ -30,6 +30,7 @@ class SettingsScreen extends StatefulWidget {
   final VoidCallback? onSyncCompleted;
   final ValueChanged<String>? onNavigateToScreen;
   final DataRightsService? dataRightsService;
+  final DriveService? driveService;
   final bool isLoading;
   final ValueChanged<bool>? onLockChanged;
 
@@ -43,6 +44,7 @@ class SettingsScreen extends StatefulWidget {
     this.onSyncCompleted,
     this.onNavigateToScreen,
     this.dataRightsService,
+    this.driveService,
     this.isLoading = false,
     this.onLockChanged,
   });
@@ -1013,7 +1015,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             TextButton.icon(
               onPressed: _changePassphrase,
               icon: const Icon(Icons.key_outlined, size: 18),
-              label: const Text('Change backup passphrase'),
+              label: const Text('Change passphrase and rotate key'),
             ),
           if (isSignedIn)
             TextButton.icon(
@@ -1178,7 +1180,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
-  DriveService get _drive => widget.authService.driveService;
+  DriveService get _drive =>
+      widget.driveService ?? widget.authService.driveService;
 
   BackupKeyStore get _keyStore => _drive.keyStore;
 
@@ -1283,25 +1286,58 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (material == null || !mounted) return;
       final passphrase = await showNewPassphraseDialog(
         context,
-        title: 'Change backup passphrase',
+        title: 'Change passphrase and rotate key',
       );
       if (passphrase == null || !mounted) return;
-      final changed = await runWithProgress(
+      final rotated = await runWithProgress(
         context,
-        'Protecting your backup key…',
-        BackupCodec.changePassphrase(material, passphrase),
+        'Creating a new backup key…',
+        BackupCodec.rotateKey(material, passphrase),
       );
-      await _keyStore.write(changed);
+      if (!mounted) return;
+
+      setState(() => _isSyncing = true);
+      _syncAnimationController.repeat();
+      final SyncResult result;
+      try {
+        result = await _drive.rotateBackupKey(
+          widget.entryStore,
+          rotated.material,
+        );
+      } finally {
+        _syncAnimationController.stop();
+        if (mounted) setState(() => _isSyncing = false);
+      }
+      if (!mounted) return;
+      await showRecoveryCodeDialog(
+        context,
+        rotated.recoveryCode,
+        canCancel: false,
+      );
+      await _applySyncResult(result);
     } catch (error) {
       _showMessage(describeSyncError(error), error: true);
       return;
     }
     _showMessage(
-      'Passphrase changed. Your recovery code still works. The backup key '
-      'itself is not replaced, so this does not lock out anyone who already '
-      'had your old passphrase and a copy of the backup.',
+      'Passphrase changed and backup key rotated. Your old passphrase and '
+      'recovery code no longer unlock new backups. Other devices will ask '
+      'for the new passphrase or recovery code on their next sync.',
     );
-    if (!_isSyncing) await _runSync();
+  }
+
+  /// Records a completed sync and reminds the rest of the app to reload.
+  Future<void> _applySyncResult(SyncResult result) async {
+    final syncedAt = result.remoteModified ?? DateTime.now();
+    await _saveLastSyncAt(syncedAt);
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _lastSyncAt = syncedAt;
+      _foreignLegacyKept =
+          prefs.getBool(DriveService.legacyForeignKeptKey) ?? false;
+    });
+    widget.onSyncCompleted?.call();
   }
 
   Future<void> _confirmReplaceCloudBackup() async {
@@ -1341,16 +1377,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         if (mounted) setState(() => _backupKeyReady = true);
       }
       final result = await _drive.replaceCloudBackup(widget.entryStore);
-      final syncedAt = result.remoteModified ?? DateTime.now();
-      await _saveLastSyncAt(syncedAt);
-      final prefs = await SharedPreferences.getInstance();
-      if (!mounted) return;
-      setState(() {
-        _lastSyncAt = syncedAt;
-        _foreignLegacyKept =
-            prefs.getBool(DriveService.legacyForeignKeptKey) ?? false;
-      });
-      widget.onSyncCompleted?.call();
+      await _applySyncResult(result);
       _showMessage("Cloud backup replaced with this device's entries.");
     } catch (error) {
       _showMessage(describeSyncError(error), error: true);

@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart';
+import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
 /// Neither the passphrase nor the recovery code unwrapped the backup key.
 class WrongPassphraseException implements Exception {
@@ -289,6 +290,11 @@ class BackupCodec {
   static const int minPassphraseLength = 12;
   static const String recoveryKdf = 'hkdf-sha256';
 
+  /// How this version normalises a passphrase before Argon2id. Headers without
+  /// this marker were written before normalisation (see
+  /// [unlockWithPassphrase]).
+  static const String passphraseNormalization = 'nfc';
+
   static const int _tagLength = 16;
   static const int _prefixLength = 8 + 1 + 4;
   static const String _recoveryAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -296,15 +302,39 @@ class BackupCodec {
 
   static final Random _random = Random.secure();
 
+  /// Unicode NFC, so the same passphrase typed with a different keyboard
+  /// normalisation derives the same key.
+  static String normalizePassphrase(String passphrase) => unorm.nfc(passphrase);
+
   /// Whether [passphrase] is long enough to protect the backup.
   static bool isAcceptablePassphrase(String passphrase) =>
-      passphrase.runes.length >= minPassphraseLength;
+      normalizePassphrase(passphrase).runes.length >= minPassphraseLength;
 
   /// Creates a random backup data key, wrapped by [passphrase] and by a new
   /// random recovery code. The KDF runs on a background isolate.
   static Future<NewBackupKey> createKey(
     String passphrase, {
     KdfParams params = const KdfParams(),
+  }) => _newKey(passphrase, params: params, wrapRevision: 0);
+
+  /// Creates a new random backup data key and a new recovery code, wrapped
+  /// under [newPassphrase]. The old data key is not reused, so the old
+  /// passphrase and old recovery code cannot unlock backups uploaded with the
+  /// returned material.
+  static Future<NewBackupKey> rotateKey(
+    BackupKeyMaterial material,
+    String newPassphrase, {
+    KdfParams params = const KdfParams(),
+  }) => _newKey(
+    newPassphrase,
+    params: params,
+    wrapRevision: material.wrapRevision + 1,
+  );
+
+  static Future<NewBackupKey> _newKey(
+    String passphrase, {
+    required KdfParams params,
+    required int wrapRevision,
   }) async {
     _checkPassphrase(passphrase);
     final dataKey = _randomBytes(32);
@@ -321,7 +351,7 @@ class BackupCodec {
       BackupKeyMaterial(
         dataKey: dataKey,
         wrappedKeys: [passphraseSlot, recoverySlot],
-        wrapRevision: 0,
+        wrapRevision: wrapRevision,
       ),
       _formatRecoveryCode(codeBytes),
     );
@@ -363,16 +393,39 @@ class BackupCodec {
     final slot = header.slot(WrappedKey.passphraseType);
     if (slot == null) throw const WrongPassphraseException();
     final kdf = slot.kdf;
-    final kek = await deriveArgon2id(
-      utf8.encode(passphrase),
-      base64.decode(kdf['salt'] as String),
-      KdfParams(
-        memoryKib: kdf['m_kib'] as int,
-        iterations: kdf['t'] as int,
-        parallelism: kdf['p'] as int,
-      ),
+    final salt = base64.decode(kdf['salt'] as String);
+    final params = KdfParams(
+      memoryKib: kdf['m_kib'] as int,
+      iterations: kdf['t'] as int,
+      parallelism: kdf['p'] as int,
     );
-    return _unwrap(header, slot, kek);
+    final candidates = kdf['norm'] == passphraseNormalization
+        ? [normalizePassphrase(passphrase)]
+        : _legacyPassphraseCandidates(passphrase);
+    for (final candidate in candidates) {
+      final kek = await deriveArgon2id(utf8.encode(candidate), salt, params);
+      try {
+        return _unwrap(header, slot, kek);
+      } on WrongPassphraseException {
+        continue;
+      }
+    }
+    throw const WrongPassphraseException();
+  }
+
+  /// Passphrases for headers written before NFC normalisation: the text as
+  /// typed first, then its canonical forms, so a passphrase set on another
+  /// keyboard still unlocks.
+  static List<String> _legacyPassphraseCandidates(String passphrase) {
+    final candidates = <String>[];
+    for (final candidate in [
+      passphrase,
+      normalizePassphrase(passphrase),
+      unorm.nfd(passphrase),
+    ]) {
+      if (!candidates.contains(candidate)) candidates.add(candidate);
+    }
+    return candidates;
   }
 
   /// Unwraps the data key from [header] with a recovery code. Dashes, spaces
@@ -723,9 +776,14 @@ class BackupCodec {
     KdfParams params,
   ) async {
     final salt = _randomBytes(16);
-    final kek = await deriveArgon2id(utf8.encode(passphrase), salt, params);
+    final kek = await deriveArgon2id(
+      utf8.encode(normalizePassphrase(passphrase)),
+      salt,
+      params,
+    );
     return _wrap(dataKey, keyId, kek, WrappedKey.passphraseType, {
       'alg': KdfParams.argon2id,
+      'norm': passphraseNormalization,
       'm_kib': params.memoryKib,
       't': params.iterations,
       'p': params.parallelism,

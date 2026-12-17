@@ -107,20 +107,29 @@ class _NewPassphraseDialogState extends State<_NewPassphraseDialog> {
 }
 
 /// Shows a new recovery code once. Returns true only after the user confirms
-/// they saved it.
-Future<bool> showRecoveryCodeDialog(BuildContext context, String code) async {
+/// they saved it. With [canCancel] false the dialog can only be closed after
+/// saving, for a rotation that has already happened.
+Future<bool> showRecoveryCodeDialog(
+  BuildContext context,
+  String code, {
+  bool canCancel = true,
+}) async {
   final saved = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (context) => _RecoveryCodeDialog(code: code),
+    builder: (context) => PopScope(
+      canPop: canCancel,
+      child: _RecoveryCodeDialog(code: code, canCancel: canCancel),
+    ),
   );
   return saved ?? false;
 }
 
 class _RecoveryCodeDialog extends StatefulWidget {
   final String code;
+  final bool canCancel;
 
-  const _RecoveryCodeDialog({required this.code});
+  const _RecoveryCodeDialog({required this.code, this.canCancel = true});
 
   @override
   State<_RecoveryCodeDialog> createState() => _RecoveryCodeDialogState();
@@ -177,10 +186,11 @@ class _RecoveryCodeDialogState extends State<_RecoveryCodeDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
+        if (widget.canCancel)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
         TextButton(
           onPressed: _saved ? () => Navigator.of(context).pop(true) : null,
           child: const Text('Done'),
