@@ -1,775 +1,882 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart';
-import 'package:google_sign_in/google_sign_in.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:diary/services/drive_service.dart';
-import 'package:diary/models/diary_entry.dart';
 import 'package:diary/data/diary_entry_store.dart';
 import 'package:diary/data/in_memory_diary_entry_store.dart';
-import 'package:diary/data/sqlite_diary_entry_store.dart';
 import 'package:diary/data/purged_entry_log.dart';
+import 'package:diary/data/sqlite_diary_entry_store.dart';
+import 'package:diary/models/diary_entry.dart';
+import 'package:diary/services/backup_codec.dart';
+import 'package:diary/services/drive_service.dart';
+import 'package:diary/services/encryption_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../helpers/fake_drive.dart';
+
 class MockGoogleSignIn extends Mock implements GoogleSignIn {}
 
+class MockAccount extends Mock implements GoogleSignInAccount {}
+
+class MockAuthorizationClient extends Mock
+    implements GoogleSignInAuthorizationClient {}
+
+const fastKdf = KdfParams(memoryKib: KdfParams.minMemoryKib, iterations: 1);
+const passphrase = 'correct horse battery';
+
+DiaryEntry entry(
+  String id, {
+  bool isDeleted = false,
+  DateTime? updatedAt,
+  String? content,
+}) => DiaryEntry(
+  id: id,
+  date: DateTime(2026, 5, 1, 9),
+  title: 'Entry $id',
+  content: content ?? 'Content $id',
+  mood: '📝',
+  isDeleted: isDeleted,
+  updatedAt: updatedAt ?? DateTime.utc(2026, 5, 1, 9),
+);
+
 void main() {
-  group('Sync Integration Test (HTTP Mock)', () {
-    late MockGoogleSignIn mockGoogleSignIn;
-    late MockClient mockClient;
+  late NewBackupKey key;
+  late NewBackupKey otherKey;
+  late FakeDrive fake;
+  final signIn = MockGoogleSignIn();
 
-    // Remote in-memory state representing Google Drive
-    String? remoteJsonl;
-    String remoteEtag = 'etag-0';
-    String remoteVersion = '0';
-    DateTime remoteModifiedTime = DateTime(2026, 5, 19, 12, 0);
-    bool remoteExists = false;
-    bool legacyExists = false;
-    List<int> legacyBytes = const [];
+  setUpAll(() async {
+    registerFallbackValue(<String>[]);
+    key = await BackupCodec.createKey(passphrase, params: fastKdf);
+    otherKey = await BackupCodec.createKey(passphrase, params: fastKdf);
+  });
 
-    // A counter to inject failures for testing optimistic concurrency retry
-    int inject412Count = 0;
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    fake = FakeDrive();
+  });
 
-    String extractMediaFromMultipart(String body) {
-      final encodingMarker = 'Content-Transfer-Encoding: base64';
-      final markerIndex = body.indexOf(encodingMarker);
-      if (markerIndex == -1) {
-        return body;
-      }
+  DriveService device({
+    String prefix = '',
+    InMemoryBackupKeyStore? keys,
+    String? deviceKey,
+    LegacyDatabaseReader? legacyDatabaseReader,
+  }) => DriveService(
+    signIn,
+    testClient: fake.client,
+    preferencePrefix: prefix,
+    encryptionKey: deviceKey,
+    backupKeyStore: keys ?? InMemoryBackupKeyStore(key.material),
+    legacyDatabaseReader: legacyDatabaseReader,
+  );
 
-      final startOfContent = body.indexOf('\r\n\r\n', markerIndex);
-      final isCRLF = startOfContent != -1;
-      final bodyStartIndex = isCRLF
-          ? startOfContent + 4
-          : body.indexOf('\n\n', markerIndex) + 2;
+  FakeDriveFile backup() => fake.single(DriveService.backupFileName)!;
 
-      if (bodyStartIndex < 2) return body;
+  Set<String> remoteIds([BackupKeyMaterial? material]) =>
+      DiaryEntryStore.fromJSONL(
+        BackupCodec.decode(material ?? key.material, backup().bytes),
+      ).map((e) => e.id).toSet();
 
-      final contentPart = body.substring(bodyStartIndex);
-      final boundaryIndex = contentPart.indexOf(isCRLF ? '\r\n--' : '\n--');
-      if (boundaryIndex == -1) {
-        return utf8.decode(base64.decode(contentPart.trim()));
-      }
+  Future<Set<String>> localIds(DiaryEntryStore store) async =>
+      (await store.loadEntries()).map((e) => e.id).toSet();
 
-      final base64Content = contentPart.substring(0, boundaryIndex).trim();
-      return utf8.decode(base64.decode(base64Content));
-    }
+  group('v2 backup', () {
+    test('lives in appDataFolder, encrypted, in the v2 format', () async {
+      final store = InMemoryDiaryEntryStore([
+        entry('secret', content: 'Secret content'),
+      ]);
 
-    setUp(() {
-      SharedPreferences.setMockInitialValues({});
-      mockGoogleSignIn = MockGoogleSignIn();
+      await device().sync(store);
 
-      remoteJsonl = null;
-      remoteEtag = 'etag-0';
-      remoteVersion = '0';
-      remoteModifiedTime = DateTime(2026, 5, 19, 12, 0);
-      remoteExists = false;
-      legacyExists = false;
-      legacyBytes = const [];
-      inject412Count = 0;
-
-      mockClient = MockClient((request) async {
-        final uri = request.url;
-        final path = uri.path;
-        final method = request.method;
-
-        if (method == 'GET' && path == '/drive/v3/files') {
-          final q = uri.queryParameters['q'] ?? '';
-          if (q.contains('diary_backup.db')) {
-            return http.Response(
-              json.encode({
-                'kind': 'drive#fileList',
-                'files': legacyExists
-                    ? [
-                        {
-                          'id': 'file-legacy-id',
-                          'name': 'diary_backup.db',
-                          'modifiedTime': remoteModifiedTime.toIso8601String(),
-                        },
-                      ]
-                    : [],
-              }),
-              200,
-              headers: {'content-type': 'application/json; charset=utf-8'},
-            );
-          }
-          if (q.contains('diary.jsonl')) {
-            if (remoteExists) {
-              return http.Response(
-                json.encode({
-                  'kind': 'drive#fileList',
-                  'files': [
-                    {
-                      'id': 'file-jsonl-id',
-                      'name': 'diary.jsonl',
-                      'mimeType': 'text/plain',
-                      'version': remoteVersion,
-                      'modifiedTime': remoteModifiedTime.toIso8601String(),
-                    },
-                  ],
-                }),
-                200,
-                headers: {'content-type': 'application/json; charset=utf-8'},
-              );
-            } else {
-              return http.Response(
-                json.encode({'kind': 'drive#fileList', 'files': []}),
-                200,
-                headers: {'content-type': 'application/json; charset=utf-8'},
-              );
-            }
-          }
-          return http.Response(
-            '{"files":[]}',
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-
-        if (method == 'GET' && path == '/drive/v3/files/file-legacy-id') {
-          final alt = uri.queryParameters['alt'];
-          if (alt == 'media') {
-            return http.Response.bytes(
-              legacyBytes,
-              200,
-              headers: {'content-type': 'application/octet-stream'},
-            );
-          }
-          return http.Response(
-            json.encode({
-              'id': 'file-legacy-id',
-              'name': 'diary_backup.db',
-              'modifiedTime': remoteModifiedTime.toIso8601String(),
-            }),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-
-        if (method == 'DELETE' && path == '/drive/v3/files/file-legacy-id') {
-          legacyExists = false;
-          legacyBytes = const [];
-          return http.Response('', 204);
-        }
-
-        if (method == 'GET' && path == '/drive/v3/files/file-jsonl-id') {
-          final alt = uri.queryParameters['alt'];
-          if (alt == 'media') {
-            return http.Response(
-              remoteJsonl ?? '',
-              200,
-              headers: {
-                'content-type': 'text/plain; charset=utf-8',
-                'etag': remoteEtag,
-              },
-            );
-          }
-          return http.Response(
-            json.encode({
-              'id': 'file-jsonl-id',
-              'name': 'diary.jsonl',
-              'version': remoteVersion,
-              'modifiedTime': remoteModifiedTime.toIso8601String(),
-            }),
-            200,
-            headers: {
-              'content-type': 'application/json; charset=utf-8',
-              'etag': remoteEtag,
-            },
-          );
-        }
-
-        if (method == 'POST' && path == '/upload/drive/v3/files') {
-          remoteJsonl = extractMediaFromMultipart(request.body);
-          remoteExists = true;
-          remoteVersion = '1';
-          remoteEtag = 'etag-1';
-          remoteModifiedTime = DateTime.now().toUtc();
-          return http.Response(
-            json.encode({
-              'id': 'file-jsonl-id',
-              'name': 'diary.jsonl',
-              'version': remoteVersion,
-              'modifiedTime': remoteModifiedTime.toIso8601String(),
-            }),
-            200,
-            headers: {
-              'content-type': 'application/json; charset=utf-8',
-              'etag': remoteEtag,
-            },
-          );
-        }
-
-        if (method == 'PATCH' &&
-            path == '/upload/drive/v3/files/file-jsonl-id') {
-          if (inject412Count > 0) {
-            inject412Count--;
-            return http.Response('Precondition Failed', 412);
-          }
-          final ifMatch = request.headers['If-Match'];
-          if (ifMatch != null && ifMatch != remoteEtag) {
-            return http.Response('Precondition Failed', 412);
-          }
-          remoteJsonl = extractMediaFromMultipart(request.body);
-          final currentVer = int.parse(remoteVersion);
-          remoteVersion = '${currentVer + 1}';
-          remoteEtag = 'etag-$remoteVersion';
-          remoteModifiedTime = DateTime.now().toUtc();
-          return http.Response(
-            json.encode({
-              'id': 'file-jsonl-id',
-              'name': 'diary.jsonl',
-              'version': remoteVersion,
-              'modifiedTime': remoteModifiedTime.toIso8601String(),
-            }),
-            200,
-            headers: {
-              'content-type': 'application/json; charset=utf-8',
-              'etag': remoteEtag,
-            },
-          );
-        }
-
-        if (method == 'DELETE' && path == '/drive/v3/files/file-jsonl-id') {
-          remoteExists = false;
-          remoteJsonl = null;
-          return http.Response('', 204);
-        }
-
-        return http.Response('Not Found', 404);
-      });
-    });
-
-    test('interleaved multi-device writes should converge successfully', () async {
-      final storeA = InMemoryDiaryEntryStore();
-      final storeB = InMemoryDiaryEntryStore();
-
-      final serviceA = DriveService(
-        mockGoogleSignIn,
-        testClient: mockClient,
-        preferencePrefix: 'a_',
-      );
-      final serviceB = DriveService(
-        mockGoogleSignIn,
-        testClient: mockClient,
-        preferencePrefix: 'b_',
-      );
-
-      // --- Time T0: Device A writes Entry 1 ---
-      final entry1 = DiaryEntry(
-        id: 'entry-1',
-        date: DateTime(2026, 5, 19, 10, 0),
-        title: 'Entry 1 - A',
-        content: 'Content from A',
-        mood: '😊',
-        updatedAt: DateTime.now().toUtc(),
-      );
-      await storeA.upsertEntry(entry1);
-
-      await Future.delayed(const Duration(milliseconds: 2));
-
-      // Sync A -> Uploads Entry 1
-      final resA1 = await serviceA.sync(storeA);
-      expect(resA1.outcome, SyncOutcome.uploaded);
-      expect(remoteExists, true);
-
-      await Future.delayed(const Duration(milliseconds: 2));
-
-      // --- Time T1: Device B syncs ---
-      // Sync B -> Downloads Entry 1
-      final resB1 = await serviceB.sync(storeB);
+      final file = backup();
+      expect(file.space, 'appDataFolder');
+      expect(file.bytes.sublist(0, 8), utf8.encode('DIARYBAK'));
+      expect(latin1.decode(file.bytes), isNot(contains('Secret content')));
+      expect(remoteIds(), {'secret'});
       expect(
-        resB1.outcome,
-        SyncOutcome.uploaded,
-      ); // Initial upload of B's empty store merged with remote
-      final entriesB1 = await storeB.loadEntries();
-      expect(entriesB1.length, 1);
-      expect(entriesB1.first.title, 'Entry 1 - A');
-
-      await Future.delayed(const Duration(milliseconds: 2));
-
-      // --- Time T2: Device B writes Entry 2, Device A writes newer Entry 1 ---
-      final entry2 = DiaryEntry(
-        id: 'entry-2',
-        date: DateTime(2026, 5, 19, 10, 5),
-        title: 'Entry 2 - B',
-        content: 'Content from B',
-        mood: '🚀',
-        updatedAt: DateTime.now().toUtc(),
-      );
-      await storeB.upsertEntry(entry2);
-
-      final entry1Newer = entry1.copyWith(
-        title: 'Entry 1 - A (Edited)',
-        updatedAt: DateTime.now().toUtc(),
-      );
-      await storeA.upsertEntry(entry1Newer);
-
-      await Future.delayed(const Duration(milliseconds: 2));
-
-      // Sync B -> uploads Entry 1 (original) + Entry 2
-      final resB2 = await serviceB.sync(storeB);
-      expect(resB2.outcome, SyncOutcome.uploaded);
-
-      await Future.delayed(const Duration(milliseconds: 2));
-
-      // Sync A -> downloads remote, merges (local newer entry 1 wins over remote old entry 1, remote entry 2 imported), uploads merged.
-      final resA2 = await serviceA.sync(storeA);
-      expect(resA2.outcome, SyncOutcome.uploaded);
-
-      final entriesA2 = await storeA.loadEntries();
-      expect(entriesA2.length, 2);
-      expect(
-        entriesA2.firstWhere((e) => e.id == 'entry-1').title,
-        'Entry 1 - A (Edited)',
-      );
-      expect(
-        entriesA2.firstWhere((e) => e.id == 'entry-2').title,
-        'Entry 2 - B',
-      );
-
-      await Future.delayed(const Duration(milliseconds: 2));
-
-      // --- Time T3: Device B syncs again to catch up ---
-      final resB3 = await serviceB.sync(storeB);
-      expect(resB3.outcome, SyncOutcome.uploaded);
-
-      final entriesB3 = await storeB.loadEntries();
-      expect(entriesB3.length, 2);
-      expect(
-        entriesB3.firstWhere((e) => e.id == 'entry-1').title,
-        'Entry 1 - A (Edited)',
-      );
-      expect(
-        entriesB3.firstWhere((e) => e.id == 'entry-2').title,
-        'Entry 2 - B',
-      );
-    });
-
-    test('optimistic concurrency failure should retry and succeed', () async {
-      final store = InMemoryDiaryEntryStore();
-      final service = DriveService(mockGoogleSignIn, testClient: mockClient);
-
-      final entry = DiaryEntry(
-        id: 'entry-1',
-        date: DateTime(2026, 5, 19, 10, 0),
-        title: 'Title',
-        content: 'Content',
-        mood: '😊',
-        updatedAt: DateTime.now().toUtc(),
-      );
-      await store.upsertEntry(entry);
-
-      // First sync works fine
-      await service.sync(store);
-
-      await Future.delayed(const Duration(milliseconds: 2));
-
-      // Make a local change
-      final updated = entry.copyWith(
-        title: 'Updated',
-        updatedAt: DateTime.now().toUtc(),
-      );
-      await store.upsertEntry(updated);
-
-      // Force 1 retry during the update call
-      inject412Count = 1;
-
-      // Sync should succeed eventually due to retry loop
-      final res = await service.sync(store);
-      expect(res.outcome, SyncOutcome.uploaded);
-      expect(
-        inject412Count,
-        0,
-      ); // verify the failure was injected and caught/retried
-    });
-
-    test(
-      'encrypted backups hide plaintext and round-trip across devices',
-      () async {
-        final key = base64Encode(List<int>.generate(32, (index) => index));
-        final otherKey = base64Encode(List<int>.generate(32, (_) => 7));
-        final storeA = InMemoryDiaryEntryStore();
-        final storeB = InMemoryDiaryEntryStore();
-        final storeC = InMemoryDiaryEntryStore();
-        final serviceA = DriveService(
-          mockGoogleSignIn,
-          testClient: mockClient,
-          preferencePrefix: 'a_',
-          encryptionKey: key,
-        );
-        final serviceB = DriveService(
-          mockGoogleSignIn,
-          testClient: mockClient,
-          preferencePrefix: 'b_',
-          encryptionKey: key,
-        );
-        final serviceC = DriveService(
-          mockGoogleSignIn,
-          testClient: mockClient,
-          preferencePrefix: 'c_',
-          encryptionKey: otherKey,
-        );
-
-        await storeA.upsertEntry(
-          DiaryEntry(
-            id: 'secret-1',
-            date: DateTime(2026, 5, 19, 10),
-            title: 'Secret title',
-            content: 'Secret content',
-            mood: '🔒',
-            updatedAt: DateTime.now().toUtc(),
-          ),
-        );
-        await serviceA.sync(storeA);
-
-        expect(remoteJsonl, contains('AES-256-GCM'));
-        expect(remoteJsonl, isNot(contains('Secret content')));
-
-        await storeB.upsertEntry(
-          DiaryEntry(
-            id: 'other',
-            date: DateTime(2026, 5, 20, 10),
-            title: 'Other',
-            content: 'Other content',
-            mood: '📝',
-          ),
-        );
-        await serviceB.sync(storeB);
-        final entriesB = await storeB.loadEntries();
-        expect(entriesB.map((e) => e.id), contains('secret-1'));
-
-        await expectLater(serviceC.sync(storeC), throwsA(anything));
-      },
-    );
-
-    test('legacy diary_backup.db is migrated and deleted from Drive', () async {
-      final tempDir = await Directory.systemTemp.createTemp('legacy_sync');
-      addTearDown(() => tempDir.delete(recursive: true));
-      final legacyPath = '${tempDir.path}/legacy.db';
-      sqfliteFfiInit();
-      final legacyDb = await databaseFactoryFfi.openDatabase(
-        legacyPath,
-        options: OpenDatabaseOptions(
-          version: 5,
-          onCreate: (db, version) async {
-            await db.execute('''
-                CREATE TABLE entries (
-                  id TEXT PRIMARY KEY,
-                  date TEXT NOT NULL,
-                  title TEXT NOT NULL,
-                  content TEXT NOT NULL,
-                  mood TEXT NOT NULL,
-                  location TEXT,
-                  image_urls TEXT NOT NULL,
-                  tags TEXT NOT NULL,
-                  is_archived INTEGER NOT NULL,
-                  is_deleted INTEGER NOT NULL,
-                  updated_at TEXT
-                )
-              ''');
-          },
+        fake.requests.where((r) => r.startsWith('GET /drive/v3/files ')),
+        everyElement(
+          anyOf(contains('spaces=appDataFolder'), contains('spaces=drive')),
         ),
       );
-      await legacyDb.insert('entries', {
-        'id': 'legacy-entry',
-        'date': DateTime(2026, 5, 1, 9).toIso8601String(),
-        'title': 'Legacy',
-        'content': 'Legacy secret content',
-        'mood': '📝',
-        'image_urls': '[]',
-        'tags': '[]',
-        'is_archived': 0,
-        'is_deleted': 0,
-        'updated_at': DateTime(2026, 5, 1, 9).toIso8601String(),
-      });
-      await legacyDb.close();
-      legacyBytes = await File(legacyPath).readAsBytes();
-      legacyExists = true;
+      expect(
+        fake.requests.where(
+          (r) => r.contains(DriveService.backupFileName) && r.startsWith('GET'),
+        ),
+        everyElement(contains('spaces=appDataFolder')),
+      );
+    });
 
-      final key = base64Encode(List<int>.generate(32, (index) => index));
-      final store = SqliteDiaryEntryStore(
-        databaseFactory: databaseFactoryFfi,
-        databasePath: inMemoryDatabasePath,
+    test('interleaved writes on two devices with one key converge', () async {
+      final storeA = InMemoryDiaryEntryStore();
+      final storeB = InMemoryDiaryEntryStore();
+      final serviceA = device(prefix: 'a_');
+      final serviceB = device(prefix: 'b_');
+
+      final entry1 = entry('1', updatedAt: DateTime.now().toUtc());
+      await storeA.upsertEntry(entry1);
+      expect((await serviceA.sync(storeA)).outcome, SyncOutcome.uploaded);
+
+      await serviceB.sync(storeB);
+      expect(await localIds(storeB), {'1'});
+
+      await Future.delayed(const Duration(milliseconds: 2));
+      await storeB.upsertEntry(entry('2', updatedAt: DateTime.now().toUtc()));
+      await storeA.upsertEntry(
+        entry1.copyWith(title: 'Edited', updatedAt: DateTime.now().toUtc()),
       );
-      addTearDown(store.close);
-      final service = DriveService(
-        mockGoogleSignIn,
-        testClient: mockClient,
-        encryptionKey: key,
-        tempDatabaseDirectory: () async => tempDir.path,
-      );
+      await serviceB.sync(storeB);
+      await serviceA.sync(storeA);
+      await serviceB.sync(storeB);
+
+      for (final store in [storeA, storeB]) {
+        final entries = await store.loadEntries();
+        expect(entries.map((e) => e.id).toSet(), {'1', '2'});
+        expect(entries.firstWhere((e) => e.id == '1').title, 'Edited');
+      }
+      expect(fake.named(DriveService.backupFileName), hasLength(1));
+    });
+
+    test('an unchanged remote with no local changes is left alone', () async {
+      final store = InMemoryDiaryEntryStore([entry('1')]);
+      final service = device();
+      await service.sync(store);
+      final version = backup().version;
 
       final result = await service.sync(store);
 
+      expect(result.outcome, SyncOutcome.alreadyInSync);
+      expect(backup().version, version);
+    });
+
+    test('a 412 conflict is retried', () async {
+      final store = InMemoryDiaryEntryStore([entry('1')]);
+      final service = device();
+      await service.sync(store);
+      await Future.delayed(const Duration(milliseconds: 2));
+      await store.upsertEntry(
+        entry('1', updatedAt: DateTime.now().toUtc(), content: 'new'),
+      );
+
+      fake.fail412Count = 1;
+      final result = await service.sync(store);
+
       expect(result.outcome, SyncOutcome.uploaded);
-      expect((await store.loadEntries()).map((e) => e.id), ['legacy-entry']);
-      expect(legacyExists, isFalse);
-      expect(remoteExists, isTrue);
-      expect(remoteJsonl, contains('AES-256-GCM'));
-      expect(remoteJsonl, isNot(contains('Legacy secret content')));
-      expect(File('${tempDir.path}/temp_import.db').existsSync(), isFalse);
+      expect(fake.fail412Count, 0);
     });
 
-    test('a failed legacy import still deletes temp_import.db', () async {
-      final tempDir = await Directory.systemTemp.createTemp('legacy_sync_fail');
-      addTearDown(() => tempDir.delete(recursive: true));
-      legacyBytes = utf8.encode('not a sqlite database');
-      legacyExists = true;
-      final store = SqliteDiaryEntryStore(
-        databaseFactory: databaseFactoryFfi,
-        databasePath: inMemoryDatabasePath,
+    test('a Drive checksum mismatch fails the sync', () async {
+      fake.wrongMd5 = true;
+      await expectLater(
+        device().sync(InMemoryDiaryEntryStore([entry('1')])),
+        throwsA(isA<BackupVerificationException>()),
       );
-      addTearDown(store.close);
-      final service = DriveService(
-        mockGoogleSignIn,
-        testClient: mockClient,
-        tempDatabaseDirectory: () async => tempDir.path,
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('v2_last_remote_version'), isNull);
+    });
+  });
+
+  group('never overwrites what it cannot read', () {
+    test('without a backup key nothing is sent at all', () async {
+      final service = device(keys: InMemoryBackupKeyStore());
+
+      await expectLater(
+        service.sync(InMemoryDiaryEntryStore([entry('1')])),
+        throwsA(isA<BackupSetupRequiredException>()),
+      );
+      expect(fake.requests, isEmpty);
+    });
+
+    test('a backup made with another key is not overwritten', () async {
+      final theirs = fake.add(
+        DriveService.backupFileName,
+        BackupCodec.encode(otherKey.material, ''),
+        space: 'appDataFolder',
+      );
+      final before = Uint8List.fromList(theirs.bytes);
+      final store = InMemoryDiaryEntryStore([entry('1')]);
+
+      await expectLater(
+        device().sync(store),
+        throwsA(isA<BackupKeyMismatchException>()),
+      );
+      expect(theirs.bytes, before);
+      expect(theirs.version, 1);
+      expect(await localIds(store), {'1'});
+    });
+
+    test('a damaged backup is not overwritten', () async {
+      final bytes = BackupCodec.encode(key.material, 'x');
+      bytes[bytes.length - 1] ^= 1;
+      final file = fake.add(
+        DriveService.backupFileName,
+        bytes,
+        space: 'appDataFolder',
       );
 
-      await expectLater(service.sync(store), throwsA(anything));
+      await expectLater(
+        device().sync(InMemoryDiaryEntryStore([entry('1')])),
+        throwsA(isA<CorruptBackupException>()),
+      );
+      expect(file.version, 1);
+    });
 
-      expect(File('${tempDir.path}/temp_import.db').existsSync(), isFalse);
-      expect(legacyExists, isTrue);
+    test('a newer format means no upload', () async {
+      final bytes = BackupCodec.encode(key.material, '')..[8] = 3;
+      final file = fake.add(
+        DriveService.backupFileName,
+        bytes,
+        space: 'appDataFolder',
+      );
+
+      await expectLater(
+        device().sync(InMemoryDiaryEntryStore([entry('1')])),
+        throwsA(isA<UnsupportedBackupFormatException>()),
+      );
+      expect(file.version, 1);
+      expect(fake.requests.where((r) => r.startsWith('PATCH')), isEmpty);
+    });
+  });
+
+  group('restore and keys', () {
+    test('a new device unlocks with the passphrase, then restores', () async {
+      await device().sync(InMemoryDiaryEntryStore([entry('1'), entry('2')]));
+
+      final keys = InMemoryBackupKeyStore();
+      final newPhone = device(prefix: 'new_', keys: keys);
+      final store = InMemoryDiaryEntryStore();
+      await expectLater(
+        newPhone.sync(store),
+        throwsA(isA<BackupSetupRequiredException>()),
+      );
+
+      final backup = (await newPhone.fetchRemoteBackup())!;
+      await expectLater(
+        BackupCodec.unlockAndVerify(backup, 'wrong passphrase!'),
+        throwsA(isA<WrongPassphraseException>()),
+      );
+      expect(keys.material, isNull);
+      await keys.write(await BackupCodec.unlockAndVerify(backup, passphrase));
+      await newPhone.sync(store);
+
+      expect(await localIds(store), {'1', '2'});
+    });
+
+    test('the recovery code restores too', () async {
+      await device().sync(InMemoryDiaryEntryStore([entry('1')]));
+      final keys = InMemoryBackupKeyStore();
+      final newPhone = device(prefix: 'new_', keys: keys);
+
+      final backup = (await newPhone.fetchRemoteBackup())!;
+      await keys.write(
+        await BackupCodec.unlockAndVerify(
+          backup,
+          key.recoveryCode,
+          recoveryCode: true,
+        ),
+      );
+      final store = InMemoryDiaryEntryStore();
+      await newPhone.sync(store);
+
+      expect(await localIds(store), {'1'});
+    });
+
+    test('a passphrase change reaches the other devices', () async {
+      final keysA = InMemoryBackupKeyStore(key.material);
+      final keysB = InMemoryBackupKeyStore(key.material);
+      final storeA = InMemoryDiaryEntryStore([entry('1')]);
+      final storeB = InMemoryDiaryEntryStore();
+      await device(prefix: 'a_', keys: keysA).sync(storeA);
+      await device(prefix: 'b_', keys: keysB).sync(storeB);
+
+      await keysA.write(
+        await BackupCodec.changePassphrase(
+          key.material,
+          'a brand new passphrase',
+          params: fastKdf,
+        ),
+      );
+      await storeA.upsertEntry(entry('2', updatedAt: DateTime.now().toUtc()));
+      await device(prefix: 'a_', keys: keysA).sync(storeA);
+      await device(prefix: 'b_', keys: keysB).sync(storeB);
+
+      expect(keysB.material!.wrapRevision, 1);
+      // B's later uploads keep the new passphrase.
+      await storeB.upsertEntry(entry('3', updatedAt: DateTime.now().toUtc()));
+      await device(prefix: 'b_', keys: keysB).sync(storeB);
+      final header = BackupCodec.readHeader(backup().bytes);
+      await expectLater(
+        BackupCodec.unlockWithPassphrase(header, passphrase),
+        throwsA(isA<WrongPassphraseException>()),
+      );
+      await BackupCodec.unlockWithPassphrase(header, 'a brand new passphrase');
+    });
+
+    test('a passphrase change alone is uploaded', () async {
+      final keys = InMemoryBackupKeyStore(key.material);
+      final store = InMemoryDiaryEntryStore([entry('1')]);
+      final service = device(keys: keys);
+      await service.sync(store);
+
+      // No entry changes at all, only the passphrase.
+      await keys.write(
+        await BackupCodec.changePassphrase(
+          key.material,
+          'a brand new passphrase',
+          params: fastKdf,
+        ),
+      );
+      expect((await service.sync(store)).outcome, SyncOutcome.uploaded);
+
+      final header = BackupCodec.readHeader(backup().bytes);
+      await expectLater(
+        BackupCodec.unlockWithPassphrase(header, passphrase),
+        throwsA(isA<WrongPassphraseException>()),
+      );
+      await BackupCodec.unlockWithPassphrase(header, 'a brand new passphrase');
+      expect((await service.sync(store)).outcome, SyncOutcome.alreadyInSync);
+    });
+
+    test('simultaneous passphrase changes settle on one result', () async {
+      final keysA = InMemoryBackupKeyStore(key.material);
+      final keysB = InMemoryBackupKeyStore(key.material);
+      final storeA = InMemoryDiaryEntryStore([entry('1')]);
+      final storeB = InMemoryDiaryEntryStore();
+      final serviceA = device(prefix: 'a_', keys: keysA);
+      final serviceB = device(prefix: 'b_', keys: keysB);
+      await serviceA.sync(storeA);
+      await serviceB.sync(storeB);
+
+      for (final (keys, newPassphrase) in [
+        (keysA, 'passphrase from phone A'),
+        (keysB, 'passphrase from phone B'),
+      ]) {
+        await keys.write(
+          await BackupCodec.changePassphrase(
+            key.material,
+            newPassphrase,
+            params: fastKdf,
+          ),
+        );
+      }
+      for (var i = 0; i < 2; i++) {
+        await serviceA.sync(storeA);
+        await serviceB.sync(storeB);
+      }
+
+      expect(keysA.material!.wrapDigest, keysB.material!.wrapDigest);
+      expect(
+        BackupCodec.readHeader(backup().bytes).wrapDigest,
+        keysA.material!.wrapDigest,
+      );
     });
 
     test(
-      'a stray legacy diary_backup.db is removed when diary.jsonl exists',
+      'a duplicate this device created with an old key is removed',
       () async {
-        remoteExists = true;
-        remoteVersion = '2';
-        remoteJsonl = DiaryEntryStore.toJSONL([
-          DiaryEntry(
-            id: 'remote-1',
-            date: DateTime(2026, 5, 1, 9),
-            title: 'Remote',
-            content: 'Remote content',
-            mood: '📝',
+        // Phone B sets up its own backup at the same moment as phone A...
+        final keysB = InMemoryBackupKeyStore(otherKey.material);
+        final storeB = InMemoryDiaryEntryStore([entry('from-b')]);
+        final serviceB = device(prefix: 'b_', keys: keysB);
+        await serviceB.sync(storeB);
+        final orphan = backup();
+        // ...but A's file is older, so everyone uses A's.
+        final ofA = fake.add(
+          DriveService.backupFileName,
+          BackupCodec.encode(
+            key.material,
+            DiaryEntryStore.toJSONL([entry('a')]),
           ),
-        ]);
-        legacyExists = true;
-        legacyBytes = [1, 2, 3];
-        final store = InMemoryDiaryEntryStore();
-        final service = DriveService(mockGoogleSignIn, testClient: mockClient);
-
-        await service.sync(store);
-
-        expect(legacyExists, isFalse);
-        expect((await store.loadEntries()).map((e) => e.id), ['remote-1']);
-      },
-    );
-
-    test(
-      'plaintext diary.jsonl is re-encrypted even when the remote version is unchanged',
-      () async {
-        final key = base64Encode(List<int>.generate(32, (_) => 3));
-        final entry = DiaryEntry(
-          id: 'legacy-1',
-          date: DateTime(2026, 5, 1, 9),
-          title: 'Legacy',
-          content: 'Legacy plaintext content',
-          mood: '📝',
+          space: 'appDataFolder',
+          createdTime: DateTime.utc(2025),
         );
-        remoteExists = true;
-        remoteVersion = '5';
-        remoteJsonl = DiaryEntryStore.toJSONL([entry]);
-        SharedPreferences.setMockInitialValues({
-          'last_remote_version': '5',
-          'last_remote_count': 1,
-          'last_synced_at': DateTime.now().toUtc().toIso8601String(),
-        });
-        final store = InMemoryDiaryEntryStore([entry]);
-        final service = DriveService(
-          mockGoogleSignIn,
-          testClient: mockClient,
-          encryptionKey: key,
+        // A file another device made is never touched.
+        final foreign = fake.add(
+          DriveService.backupFileName,
+          BackupCodec.encode(otherKey.material, ''),
+          space: 'appDataFolder',
         );
 
-        final result = await service.sync(store);
-
-        expect(result.outcome, SyncOutcome.uploaded);
-        expect(remoteJsonl, contains('AES-256-GCM'));
-        expect(remoteJsonl, isNot(contains('Legacy plaintext content')));
-      },
-    );
-
-    test(
-      'legacy plaintext backup remains readable and is re-encrypted',
-      () async {
-        final key = base64Encode(List<int>.generate(32, (index) => index));
-        remoteExists = true;
-        remoteVersion = '5';
-        remoteJsonl = DiaryEntryStore.toJSONL([
-          DiaryEntry(
-            id: 'legacy-1',
-            date: DateTime(2026, 5, 1, 9),
-            title: 'Legacy',
-            content: 'Legacy content',
-            mood: '📝',
-          ),
-        ]);
-        final store = InMemoryDiaryEntryStore();
-        final service = DriveService(
-          mockGoogleSignIn,
-          testClient: mockClient,
-          encryptionKey: key,
+        await expectLater(
+          serviceB.sync(storeB),
+          throwsA(isA<BackupKeyMismatchException>()),
         );
+        await keysB.write(key.material);
+        await serviceB.sync(storeB);
 
-        await service.sync(store);
-
-        expect((await store.loadEntries()).single.id, 'legacy-1');
-        expect(remoteJsonl, contains('AES-256-GCM'));
-        expect(remoteJsonl, isNot(contains('Legacy content')));
-      },
-    );
-
-    group('local count guard', () {
-      DiaryEntry entry(String id, {bool isDeleted = false}) => DiaryEntry(
-        id: id,
-        date: DateTime(2026, 5, 1, 9),
-        title: 'Entry $id',
-        content: 'Content $id',
-        mood: '📝',
-        isDeleted: isDeleted,
-        updatedAt: DateTime.utc(2026, 5, 1, 9),
-      );
-
-      test(
-        'a shrunken local set is merged, not uploaded over the backup',
-        () async {
-          final service = DriveService(
-            mockGoogleSignIn,
-            testClient: mockClient,
-          );
-          await service.sync(
-            InMemoryDiaryEntryStore([entry('1'), entry('2'), entry('3')]),
-          );
-          final prefs = await SharedPreferences.getInstance();
-          expect(prefs.getInt('last_remote_count'), 3);
-
-          // Local data was lost (e.g. an interrupted migration) and the user
-          // then wrote one new entry, which counts as a local change.
-          final emptied = InMemoryDiaryEntryStore();
-          await emptied.upsertEntry(
-            entry('new').copyWith(updatedAt: DateTime.now().toUtc()),
-          );
-          await service.sync(emptied);
-
-          final remoteIds = DiaryEntryStore.fromJSONL(
-            remoteJsonl!,
-          ).map((e) => e.id).toSet();
-          expect(remoteIds, {'1', '2', '3', 'new'});
-          expect((await emptied.loadEntries()).map((e) => e.id).toSet(), {
-            '1',
-            '2',
-            '3',
-            'new',
-          });
-          expect(prefs.getInt('last_remote_count'), 4);
-        },
-      );
-
-      test('a shrunken local set without local changes is restored', () async {
-        final service = DriveService(mockGoogleSignIn, testClient: mockClient);
-        await service.sync(InMemoryDiaryEntryStore([entry('1'), entry('2')]));
-
-        final emptied = InMemoryDiaryEntryStore();
-        await service.sync(emptied);
-
-        expect((await emptied.loadEntries()).map((e) => e.id).toSet(), {
-          '1',
-          '2',
-        });
-      });
-
-      test('entries emptied from the trash stay deleted', () async {
-        final store = InMemoryDiaryEntryStore([
-          entry('kept'),
-          entry('trashed', isDeleted: true),
-        ]);
-        final service = DriveService(mockGoogleSignIn, testClient: mockClient);
-        await service.sync(store);
-
-        await store.permanentlyDeleteEntries(['trashed']);
-        await service.sync(store);
-
-        expect((await store.loadEntries()).map((e) => e.id), ['kept']);
-        expect(DiaryEntryStore.fromJSONL(remoteJsonl!).map((e) => e.id), [
-          'kept',
-        ]);
-      });
-
-      test('trashed and purged with no sync in between stays gone', () async {
-        final store = InMemoryDiaryEntryStore([entry('kept'), entry('gone')]);
-        final service = DriveService(mockGoogleSignIn, testClient: mockClient);
-        await service.sync(store);
-
-        // The backup still has 'gone' as a live entry.
-        await store.trashEntry('gone', true);
-        await store.permanentlyDeleteEntry('gone');
-        final prefs = await SharedPreferences.getInstance();
-        expect(PurgedEntryLog.load(prefs), {'gone'});
-
-        await service.sync(store);
-
-        expect((await store.loadEntries()).map((e) => e.id), ['kept']);
-        expect(DiaryEntryStore.fromJSONL(remoteJsonl!).map((e) => e.id), [
-          'kept',
-        ]);
-        expect(PurgedEntryLog.load(prefs), isEmpty);
-      });
-
-      test('no recorded count (first sync after update) merges', () async {
-        remoteExists = true;
-        remoteVersion = '7';
-        remoteJsonl = DiaryEntryStore.toJSONL([entry('remote-only')]);
-        SharedPreferences.setMockInitialValues({
-          'last_remote_version': '7',
-          'last_synced_at': DateTime.utc(2026, 5, 2).toIso8601String(),
-        });
-        final store = InMemoryDiaryEntryStore([
-          entry('local').copyWith(updatedAt: DateTime.now().toUtc()),
-        ]);
-        final service = DriveService(mockGoogleSignIn, testClient: mockClient);
-
-        await service.sync(store);
-
+        expect(fake.files[orphan.id], isNull);
+        expect(fake.files[foreign.id], isNotNull);
         expect(
-          DiaryEntryStore.fromJSONL(remoteJsonl!).map((e) => e.id).toSet(),
-          {'remote-only', 'local'},
+          DiaryEntryStore.fromJSONL(
+            BackupCodec.decode(key.material, fake.files[ofA.id]!.bytes),
+          ).map((e) => e.id).toSet(),
+          {'a', 'from-b'},
         );
-      });
+      },
+    );
+
+    test('replace merges a backup this device can read', () async {
+      await device().sync(InMemoryDiaryEntryStore([entry('remote-only')]));
+      final store = InMemoryDiaryEntryStore([entry('mine')]);
+
+      await device(prefix: 'other_').replaceCloudBackup(store);
+
+      expect(remoteIds(), {'remote-only', 'mine'});
+      expect(await localIds(store), {'remote-only', 'mine'});
+    });
+
+    test('replace refuses a backup from a newer app version', () async {
+      final bytes = BackupCodec.encode(otherKey.material, '')..[8] = 3;
+      final file = fake.add(
+        DriveService.backupFileName,
+        bytes,
+        space: 'appDataFolder',
+      );
+
+      await expectLater(
+        device().replaceCloudBackup(InMemoryDiaryEntryStore([entry('1')])),
+        throwsA(isA<UnsupportedBackupFormatException>()),
+      );
+      expect(file.version, 1);
+    });
+
+    test('clearLocalBackupState keeps the cloud copy', () async {
+      final keys = InMemoryBackupKeyStore(key.material);
+      final service = device(keys: keys);
+      await service.sync(InMemoryDiaryEntryStore([entry('1')]));
+
+      await service.clearLocalBackupState();
+
+      expect(keys.material, isNull);
+      expect(fake.named(DriveService.backupFileName), hasLength(1));
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getKeys().where((k) => k.startsWith('v2_')), isEmpty);
+    });
+
+    test('replace overwrites an unreadable backup in place', () async {
+      final theirs = fake.add(
+        DriveService.backupFileName,
+        BackupCodec.encode(
+          otherKey.material,
+          DiaryEntryStore.toJSONL([entry('lost')]),
+        ),
+        space: 'appDataFolder',
+      );
+      final store = InMemoryDiaryEntryStore([entry('mine')]);
+      final service = device();
+
+      await service.replaceCloudBackup(store);
+
+      expect(fake.named(DriveService.backupFileName).single.id, theirs.id);
+      expect(remoteIds(), {'mine'});
+      expect(await localIds(store), {'mine'});
+      expect((await service.sync(store)).outcome, SyncOutcome.alreadyInSync);
     });
 
     test(
-      'deleteRemoteBackup removes Drive backup and clears sync state',
+      'deleteRemoteBackup removes every backup, the state and the key',
       () async {
-        final store = InMemoryDiaryEntryStore([
-          DiaryEntry(
-            id: 'entry-1',
-            date: DateTime(2026, 5, 1, 9),
-            title: 'Entry',
-            content: 'Content',
-            mood: '😊',
-          ),
-        ]);
-        final service = DriveService(mockGoogleSignIn, testClient: mockClient);
-        await service.sync(store);
-        expect(remoteExists, isTrue);
+        final keys = InMemoryBackupKeyStore(key.material);
+        final service = device(keys: keys);
+        await service.sync(InMemoryDiaryEntryStore([entry('1')]));
+        fake.add('diary.jsonl', utf8.encode('x'));
 
         await service.deleteRemoteBackup();
 
-        expect(remoteExists, isFalse);
+        expect(fake.files, isEmpty);
+        expect(keys.material, isNull);
         final prefs = await SharedPreferences.getInstance();
-        expect(prefs.getString('last_synced_at'), isNull);
-        expect(prefs.getString('last_remote_etag'), isNull);
-        expect(prefs.getString('last_remote_version'), isNull);
-        expect(prefs.getInt('last_remote_count'), isNull);
+        expect(prefs.getKeys().where((k) => k.contains('remote')), isEmpty);
+        expect(prefs.getBool(DriveService.legacyCleanupDoneKey), isNull);
       },
     );
+  });
+
+  group('migration of the visible v0.5.0 backups', () {
+    final deviceKey = base64Encode(List<int>.generate(32, (i) => i));
+    final foreignKey = base64Encode(List<int>.filled(32, 7));
+
+    Future<bool> cleanupDone() async =>
+        (await SharedPreferences.getInstance()).getBool(
+          DriveService.legacyCleanupDoneKey,
+        ) ??
+        false;
+
+    test('plaintext, same-key v1 and .db backups merge, then go', () async {
+      fake.add(
+        DriveService.legacyBackupFileName,
+        utf8.encode(DiaryEntryStore.toJSONL([entry('plain')])),
+      );
+      fake.add(
+        DriveService.legacyBackupFileName,
+        utf8.encode(
+          BackupCipher(
+            deviceKey,
+          ).encrypt(DiaryEntryStore.toJSONL([entry('v1')])),
+        ),
+      );
+      fake.add(DriveService.legacyDatabaseFileName, [1, 2, 3]);
+      final store = InMemoryDiaryEntryStore([entry('local')]);
+
+      await device(
+        deviceKey: deviceKey,
+        legacyDatabaseReader: (bytes, _) async {
+          expect(bytes, [1, 2, 3]);
+          return [entry('db')];
+        },
+      ).sync(store);
+
+      expect(remoteIds(), {'local', 'plain', 'v1', 'db'});
+      expect(await localIds(store), {'local', 'plain', 'v1', 'db'});
+      expect(fake.named(DriveService.legacyBackupFileName), isEmpty);
+      expect(fake.named(DriveService.legacyDatabaseFileName), isEmpty);
+      expect(await cleanupDone(), isTrue);
+    });
+
+    test(
+      'a v1 backup from another key is kept, never read as plaintext',
+      () async {
+        final foreign = fake.add(
+          DriveService.legacyBackupFileName,
+          utf8.encode(
+            BackupCipher(
+              foreignKey,
+            ).encrypt(DiaryEntryStore.toJSONL([entry('theirs')])),
+          ),
+        );
+        final store = InMemoryDiaryEntryStore([entry('mine')]);
+        final service = device(deviceKey: deviceKey);
+
+        await service.sync(store);
+
+        expect(fake.files[foreign.id], isNotNull);
+        expect(remoteIds(), {'mine'});
+        expect(await cleanupDone(), isTrue);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getBool(DriveService.legacyForeignKeptKey), isTrue);
+
+        // Replace cloud backup clears it, after the new backup is verified.
+        await service.replaceCloudBackup(store);
+        expect(fake.files[foreign.id], isNull);
+        expect(prefs.getBool(DriveService.legacyForeignKeptKey), isFalse);
+      },
+    );
+
+    test(
+      'a real legacy .db is read through a temp file, then removed',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('legacy_sync');
+        addTearDown(() => tempDir.delete(recursive: true));
+        sqfliteFfiInit();
+        final legacyStore = SqliteDiaryEntryStore(
+          databaseFactory: databaseFactoryFfi,
+          databasePath: '${tempDir.path}/legacy.db',
+        );
+        await legacyStore.saveEntries([entry('legacy-db')]);
+        await legacyStore.close();
+        final legacy = fake.add(
+          DriveService.legacyDatabaseFileName,
+          await File('${tempDir.path}/legacy.db').readAsBytes(),
+        );
+        final store = SqliteDiaryEntryStore(
+          databaseFactory: databaseFactoryFfi,
+          databasePath: inMemoryDatabasePath,
+        );
+        addTearDown(store.close);
+
+        await DriveService(
+          signIn,
+          testClient: fake.client,
+          backupKeyStore: InMemoryBackupKeyStore(key.material),
+          tempDatabaseDirectory: () async => tempDir.path,
+        ).sync(store);
+
+        expect(await localIds(store), {'legacy-db'});
+        expect(remoteIds(), {'legacy-db'});
+        expect(fake.files[legacy.id], isNull);
+        expect(File('${tempDir.path}/temp_import.db').existsSync(), isFalse);
+      },
+    );
+
+    test(
+      'an unreadable legacy .db is kept and its temp file removed',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('legacy_bad');
+        addTearDown(() => tempDir.delete(recursive: true));
+        sqfliteFfiInit();
+        final legacy = fake.add(
+          DriveService.legacyDatabaseFileName,
+          utf8.encode('not a sqlite database'),
+        );
+        final store = SqliteDiaryEntryStore(
+          databaseFactory: databaseFactoryFfi,
+          databasePath: inMemoryDatabasePath,
+        );
+        addTearDown(store.close);
+
+        await DriveService(
+          signIn,
+          testClient: fake.client,
+          backupKeyStore: InMemoryBackupKeyStore(key.material),
+          tempDatabaseDirectory: () async => tempDir.path,
+        ).sync(store);
+
+        expect(fake.files[legacy.id], isNotNull);
+        expect(File('${tempDir.path}/temp_import.db').existsSync(), isFalse);
+      },
+    );
+
+    test('a damaged v1 envelope is kept, not parsed as plaintext', () async {
+      final damaged = fake.add(
+        DriveService.legacyBackupFileName,
+        utf8.encode('${BackupCipher.envelopePrefix}{not json'),
+      );
+
+      await device(deviceKey: deviceKey).sync(InMemoryDiaryEntryStore());
+
+      expect(fake.files[damaged.id], isNotNull);
+      expect(remoteIds(), isEmpty);
+    });
+
+    test('a failed verification keeps the old backup', () async {
+      final legacy = fake.add(
+        DriveService.legacyBackupFileName,
+        utf8.encode(DiaryEntryStore.toJSONL([entry('plain')])),
+      );
+      var downloads = 0;
+      fake.onDownload = (file, bytes) {
+        if (file.name != DriveService.backupFileName) return bytes;
+        // The re-download after upload comes back without the legacy entry.
+        downloads++;
+        return BackupCodec.encode(key.material, '');
+      };
+
+      await expectLater(
+        device().sync(InMemoryDiaryEntryStore()),
+        throwsA(isA<BackupVerificationException>()),
+      );
+      expect(downloads, 1);
+      expect(fake.files[legacy.id], isNotNull);
+      expect(await cleanupDone(), isFalse);
+    });
+
+    test(
+      'an interrupted run finishes on the next sync, no duplicates',
+      () async {
+        final legacy = fake.add(
+          DriveService.legacyBackupFileName,
+          utf8.encode(DiaryEntryStore.toJSONL([entry('plain')])),
+        );
+        final store = InMemoryDiaryEntryStore([entry('local')]);
+        final service = device();
+
+        // Killed after the v2 upload, before the old file was checked.
+        fake.onDownload = (file, bytes) =>
+            file.name == DriveService.backupFileName
+            ? throw const SocketException('connection lost')
+            : bytes;
+        await expectLater(service.sync(store), throwsA(anything));
+        expect(fake.files[legacy.id], isNotNull);
+        expect(await cleanupDone(), isFalse);
+
+        // The delete then fails once.
+        fake.onDownload = null;
+        fake.failDeleteCount = 1;
+        await service.sync(store);
+        expect(fake.files[legacy.id], isNotNull);
+        expect(await cleanupDone(), isFalse);
+
+        await service.sync(store);
+        expect(fake.files[legacy.id], isNull);
+        expect(await cleanupDone(), isTrue);
+        expect(fake.named(DriveService.backupFileName), hasLength(1));
+        final entries = DiaryEntryStore.fromJSONL(
+          BackupCodec.decode(key.material, backup().bytes),
+        );
+        expect(entries.map((e) => e.id).toList()..sort(), ['local', 'plain']);
+        expect((await store.loadEntries()), hasLength(2));
+      },
+    );
+  });
+
+  group('local count guard', () {
+    test(
+      'a shrunken local set is merged, not uploaded over the backup',
+      () async {
+        final service = device();
+        await service.sync(
+          InMemoryDiaryEntryStore([entry('1'), entry('2'), entry('3')]),
+        );
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getInt('v2_last_remote_count'), 3);
+
+        final emptied = InMemoryDiaryEntryStore();
+        await emptied.upsertEntry(
+          entry('new').copyWith(updatedAt: DateTime.now().toUtc()),
+        );
+        await service.sync(emptied);
+
+        expect(remoteIds(), {'1', '2', '3', 'new'});
+        expect(await localIds(emptied), {'1', '2', '3', 'new'});
+        expect(prefs.getInt('v2_last_remote_count'), 4);
+      },
+    );
+
+    test('a shrunken local set without local changes is restored', () async {
+      final service = device();
+      await service.sync(InMemoryDiaryEntryStore([entry('1'), entry('2')]));
+
+      final emptied = InMemoryDiaryEntryStore();
+      await service.sync(emptied);
+
+      expect(await localIds(emptied), {'1', '2'});
+    });
+
+    test('entries emptied from the trash stay deleted', () async {
+      final store = InMemoryDiaryEntryStore([
+        entry('kept'),
+        entry('trashed', isDeleted: true),
+      ]);
+      final service = device();
+      await service.sync(store);
+
+      await store.permanentlyDeleteEntries(['trashed']);
+      await service.sync(store);
+
+      expect(await localIds(store), {'kept'});
+      expect(remoteIds(), {'kept'});
+    });
+
+    test('trashed and purged with no sync in between stays gone', () async {
+      final store = InMemoryDiaryEntryStore([entry('kept'), entry('gone')]);
+      final service = device();
+      await service.sync(store);
+
+      await store.trashEntry('gone', true);
+      await store.permanentlyDeleteEntry('gone');
+      final prefs = await SharedPreferences.getInstance();
+      expect(PurgedEntryLog.load(prefs), {'gone'});
+
+      await service.sync(store);
+
+      expect(await localIds(store), {'kept'});
+      expect(remoteIds(), {'kept'});
+      expect(PurgedEntryLog.load(prefs), isEmpty);
+    });
+  });
+
+  group('Drive authorization', () {
+    late MockAccount account;
+    late MockAuthorizationClient authorization;
+
+    setUp(() {
+      account = MockAccount();
+      authorization = MockAuthorizationClient();
+      when(() => account.authorizationClient).thenReturn(authorization);
+      when(
+        () => authorization.authorizationForScopes(any()),
+      ).thenAnswer((_) async => null);
+      when(() => authorization.authorizeScopes(any())).thenAnswer(
+        (_) async =>
+            const GoogleSignInClientAuthorization(accessToken: 'token'),
+      );
+    });
+
+    DriveService signedIn() => DriveService(
+      signIn,
+      currentUserProvider: () => account,
+      backupKeyStore: InMemoryBackupKeyStore(key.material),
+    );
+
+    test('auto-sync without the app-data grant never prompts', () async {
+      await expectLater(
+        signedIn().sync(InMemoryDiaryEntryStore()),
+        throwsA(isA<DriveAuthorizationRequiredException>()),
+      );
+      verify(
+        () => authorization.authorizationForScopes(DriveService.backupScopes),
+      ).called(1);
+      verifyNever(() => authorization.authorizeScopes(any()));
+    });
+
+    test('a tap prompts, then checks the backup scope was granted', () async {
+      await expectLater(
+        signedIn().sync(InMemoryDiaryEntryStore(), interactive: true),
+        throwsA(isA<DriveAuthorizationRequiredException>()),
+      );
+      // Old backups may remain, so drive.file is asked for too.
+      verify(
+        () => authorization.authorizeScopes(DriveService.legacyScopes),
+      ).called(1);
+      verify(
+        () => authorization.authorizationForScopes(DriveService.backupScopes),
+      ).called(2);
+    });
+
+    test('without drive.file the backup syncs and old files wait', () async {
+      when(
+        () => authorization.authorizationForScopes(DriveService.backupScopes),
+      ).thenAnswer(
+        (_) async => const GoogleSignInClientAuthorization(accessToken: 't'),
+      );
+      final legacy = fake.add(
+        DriveService.legacyBackupFileName,
+        utf8.encode(DiaryEntryStore.toJSONL([entry('old')])),
+      );
+      final store = InMemoryDiaryEntryStore([entry('1')]);
+      final service = DriveService(
+        signIn,
+        currentUserProvider: () => account,
+        backupKeyStore: InMemoryBackupKeyStore(key.material),
+        clientFactory: (_, scopes) {
+          expect(scopes, DriveService.backupScopes);
+          return fake.client;
+        },
+      );
+
+      await service.sync(store);
+
+      expect(remoteIds(), {'1'});
+      expect(fake.files[legacy.id], isNotNull);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(DriveService.legacyCleanupDoneKey), isNull);
+      verifyNever(() => authorization.authorizeScopes(any()));
+    });
+
+    test('a tap during auto-sync still asks for permission', () async {
+      final service = signedIn();
+      final store = InMemoryDiaryEntryStore();
+      final auto = service.sync(store);
+      final tap = service.sync(store, interactive: true);
+      await expectLater(auto, throwsA(anything));
+      await expectLater(tap, throwsA(anything));
+      verify(() => authorization.authorizeScopes(any())).called(1);
+    });
+
+    test('only drive.appdata is required', () {
+      expect(DriveService.backupScopes, [
+        'https://www.googleapis.com/auth/drive.appdata',
+      ]);
+      expect(
+        DriveService.legacyScopes,
+        contains('https://www.googleapis.com/auth/drive.file'),
+      );
+    });
+  });
+
+  test('sync errors map to messages without secrets', () {
+    expect(
+      describeSyncError(const BackupKeyMismatchException()),
+      contains('different passphrase'),
+    );
+    expect(
+      describeSyncError(const CorruptBackupException('x')),
+      contains('nothing was overwritten'),
+    );
+    expect(describeSyncError(Exception('net')), startsWith('Sync failed:'));
   });
 }

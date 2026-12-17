@@ -130,12 +130,13 @@ class _StorageRecoveryScreenState extends State<StorageRecoveryScreen> {
         ? 'Diary will open with the older, unencrypted copy of your diary '
               'that it found on this device.'
         : 'Diary will open with no entries.';
-    final drive = widget.problem == StorageProblem.databaseUnreadable
-        ? 'If you use Google Drive sync, the next sync merges your backup '
-              'back in when this device can read it.'
-        : 'A Google Drive backup made by this version of Diary used the '
-              'missing key, so sync will report an error instead of '
-              'replacing it.';
+    // Start fresh keeps the backup key, so a passphrase-protected Drive
+    // backup still syncs back in. A v0.5.0 backup used the lost device key.
+    const drive =
+        'If you use Google Drive backup, sync brings your entries back once '
+        'the backup is unlocked with your passphrase or recovery code. A '
+        'backup made by Diary 0.5.0 used the missing key and stays in Drive '
+        'untouched; Settings → Replace cloud backup removes it.';
     return '$restore The unreadable diary file stays on this device under a '
         'new name; it is not deleted.\n\n$drive';
   }

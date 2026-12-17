@@ -24,6 +24,7 @@ import 'screens/entry_detail_screen.dart';
 import 'models/diary_entry.dart';
 import 'widgets/side_drawer.dart';
 import 'services/auth_service.dart';
+import 'services/drive_service.dart';
 import 'services/encryption_service.dart';
 import 'services/security_service.dart';
 import 'services/theme_service.dart';
@@ -44,6 +45,9 @@ Future<void> main() async {
 int _unlockFailures = 0;
 
 Future<void> _launch() async {
+  // Before any runApp, including the storage recovery screens.
+  final securityService = SecurityService();
+  await securityService.applyStoredSecureWindow();
   final keyService = EncryptionKeyService();
   final String encryptionKey;
   final SqliteDiaryEntryStore entryStore;
@@ -104,7 +108,6 @@ Future<void> _launch() async {
   await authService.initialize();
   await authService.silentSignInIfOptedIn();
 
-  final securityService = SecurityService();
   final themeService = ThemeService();
 
   runApp(
@@ -325,8 +328,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         try {
           await widget.authService.driveService.sync(widget.entryStore);
           await _loadEntries();
-        } catch (_) {
-          debugPrint('Auto-sync failed.');
+        } catch (error) {
+          debugPrint('Auto-sync failed (${error.runtimeType}).');
         }
       }
     });
@@ -340,8 +343,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       try {
         await widget.authService.driveService.sync(widget.entryStore);
         await _loadEntries();
-      } catch (_) {
-        debugPrint('Immediate sync failed.');
+      } catch (error) {
+        debugPrint('Immediate sync failed (${error.runtimeType}).');
       }
     }
   }
@@ -404,9 +407,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   Future<void> _checkAuthentication() async {
     final isLocked = await widget.securityService.isBiometricLockEnabled;
     if (!isLocked) {
+      final wasAuthenticated = _isAuthenticated;
       setState(() {
         _isAuthenticated = true;
       });
+      if (!wasAuthenticated) _showBackupPausedOnce();
       return;
     }
 
@@ -423,6 +428,53 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         _isAuthenticated = authenticated;
         _isAuthenticating = false;
       });
+      if (authenticated) _showBackupPausedOnce();
+    }
+  }
+
+  static const _backupPausedNoticeKey = 'backup_v2_paused_notice_shown';
+
+  /// After the update from v0.5.0, sync pauses until the user sets a backup
+  /// passphrase. Say so once, if auto-sync was on.
+  Future<void> _showBackupPausedOnce() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!(prefs.getBool(AuthService.autoSyncPreferenceKey) ?? false) ||
+        (prefs.getBool(_backupPausedNoticeKey) ?? false)) {
+      return;
+    }
+    try {
+      if (await widget.authService.driveService.keyStore.read() != null) {
+        return;
+      }
+    } catch (_) {
+      return;
+    }
+    await prefs.setBool(_backupPausedNoticeKey, true);
+    if (!mounted) return;
+    final openSettings = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Drive backup is paused'),
+        content: const Text(
+          'Diary now encrypts your Google Drive backup with a passphrase that '
+          'only you know, and keeps it in a hidden app folder. Set up a '
+          'passphrase in Settings to resume syncing. Your entries on this '
+          'phone are not affected.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Later'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Open Settings'),
+          ),
+        ],
+      ),
+    );
+    if (openSettings == true && mounted) {
+      setState(() => _currentScreen = _MainScreen.settings);
     }
   }
 
@@ -796,15 +848,16 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
           final isSignedIn = widget.authService.currentUser != null;
           if (isSignedIn) {
             try {
-              await widget.authService.driveService.sync(widget.entryStore);
+              await widget.authService.driveService.sync(
+                widget.entryStore,
+                interactive: true,
+              );
               await _loadEntries();
-            } catch (_) {
+            } catch (error) {
               if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: const Text(
-                    'Sync failed: Please check your connection and sign-in status.',
-                  ),
+                  content: Text(describeSyncError(error)),
                   backgroundColor: Theme.of(context).colorScheme.error,
                   behavior: SnackBarBehavior.floating,
                 ),

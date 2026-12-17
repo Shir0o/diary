@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/diary_entry_store.dart';
 import 'attachment_cleanup.dart';
+import 'backup_key_store.dart';
 import 'drive_service.dart';
 
 /// Implements user-initiated data export and deletion (privacy rights flows).
@@ -26,12 +27,15 @@ class DataRightsService {
   final Future<Directory> Function() _exportDirectory;
   final Future<void> Function(File file) _shareFile;
   final Future<Directory> Function()? _attachmentsDirectory;
+  final BackupKeyStore _backupKeyStore;
 
   DataRightsService({
     Future<Directory> Function()? exportDirectory,
     Future<void> Function(File file)? shareFile,
     Future<Directory> Function()? attachmentsDirectory,
+    BackupKeyStore? backupKeyStore,
   }) : _exportDirectory = exportDirectory ?? getTemporaryDirectory,
+       _backupKeyStore = backupKeyStore ?? BackupKeyStore(),
        _attachmentsDirectory = attachmentsDirectory,
        _shareFile =
            shareFile ??
@@ -127,9 +131,15 @@ class DataRightsService {
     await _deleteAttachmentDirectoryContents();
 
     final prefs = await SharedPreferences.getInstance();
-    for (final key in _localStatePreferenceKeys) {
+    for (final key in {
+      ..._localStatePreferenceKeys,
+      ...DriveService.localSyncStateKeys,
+    }) {
       await prefs.remove(key);
     }
+    // Always, signed in or not: the cached backup key is local data. A cloud
+    // backup left behind while signed out needs its passphrase again.
+    await _backupKeyStore.delete();
   }
 
   Future<void> _deleteAttachmentDirectoryContents() async {

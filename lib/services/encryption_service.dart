@@ -114,11 +114,13 @@ class EncryptionKeyService {
   Future<void> deleteKey() => _storage.delete(key: storageKey);
 }
 
-/// Encrypts Drive backup payloads with AES-256-GCM using the local key.
+/// The v0.5.0 (v1) Drive backup envelope: AES-256-GCM with the device key.
+/// Kept so a v1 backup made on this device can still be restored; new
+/// backups use the v2 format in `backup_codec.dart`.
 class BackupCipher {
   static const int _version = 1;
   static const String _algorithm = 'AES-256-GCM';
-  static const String _envelopePrefix = 'DIARY_ENCRYPTED_V1:';
+  static const String envelopePrefix = 'DIARY_ENCRYPTED_V1:';
 
   final enc.Key _key;
 
@@ -129,7 +131,7 @@ class BackupCipher {
     final encrypted = enc.Encrypter(
       enc.AES(_key, mode: enc.AESMode.gcm),
     ).encrypt(plaintext, iv: iv);
-    return '$_envelopePrefix${jsonEncode({'v': _version, 'alg': _algorithm, 'iv': iv.base64, 'data': encrypted.base64})}';
+    return '$envelopePrefix${jsonEncode({'v': _version, 'alg': _algorithm, 'iv': iv.base64, 'data': encrypted.base64})}';
   }
 
   String decrypt(String payload) {
@@ -137,7 +139,7 @@ class BackupCipher {
       throw const FormatException('Unsupported backup encryption envelope.');
     }
     final map =
-        jsonDecode(payload.trimLeft().substring(_envelopePrefix.length))
+        jsonDecode(payload.trimLeft().substring(envelopePrefix.length))
             as Map<String, dynamic>;
     if (map['v'] != _version || map['alg'] != _algorithm) {
       throw const FormatException('Unsupported backup encryption envelope.');
@@ -157,9 +159,9 @@ class BackupCipher {
 
   static bool isEncryptedPayload(String payload) {
     final trimmed = payload.trimLeft();
-    if (!trimmed.startsWith(_envelopePrefix)) return false;
+    if (!trimmed.startsWith(envelopePrefix)) return false;
     try {
-      final decoded = jsonDecode(trimmed.substring(_envelopePrefix.length));
+      final decoded = jsonDecode(trimmed.substring(envelopePrefix.length));
       return decoded is Map<String, dynamic> &&
           decoded['v'] == _version &&
           decoded['alg'] == _algorithm &&

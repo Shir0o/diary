@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -7,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/font_helper.dart';
 import '../services/auth_service.dart';
+import '../services/backup_codec.dart';
+import '../services/backup_key_store.dart';
 import '../services/data_rights_service.dart';
 import '../services/drive_service.dart';
 import '../services/security_service.dart';
@@ -16,6 +19,7 @@ import '../config/app_config.dart';
 import '../data/diary_entry_store.dart';
 import '../data/sqlite_diary_entry_store.dart';
 import '../widgets/skeleton_loader.dart';
+import 'backup_dialogs.dart';
 
 class SettingsScreen extends StatefulWidget {
   final VoidCallback onBackPressed;
@@ -61,6 +65,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _isExporting = false;
   bool _isDeletingData = false;
   int _encryptionFallbackCount = 0;
+  bool _backupKeyReady = false;
+  bool _foreignLegacyKept = false;
+  bool _isReplacing = false;
   late final TextEditingController _nameController;
   late final DataRightsService _dataRightsService;
 
@@ -123,8 +130,13 @@ class _SettingsScreenState extends State<SettingsScreen>
     final retentionDays = prefs.getInt('trash_retention_days') ?? 30;
     final fallbackCount =
         prefs.getInt(SqliteDiaryEntryStore.fallbackCountPrefsKey) ?? 0;
+    final foreignLegacyKept =
+        prefs.getBool(DriveService.legacyForeignKeptKey) ?? false;
+    final backupKeyReady = await _hasBackupKey();
     if (mounted) {
       setState(() {
+        _backupKeyReady = backupKeyReady;
+        _foreignLegacyKept = foreignLegacyKept;
         _encryptionFallbackCount = fallbackCount;
         _biometricLock = enabled;
         _autoBackup = autoSyncEnabled;
@@ -900,18 +912,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               ),
               Switch(
                 value: _autoBackup && isSignedIn,
-                onChanged: isSignedIn
-                    ? (val) async {
-                        final prefs = await SharedPreferences.getInstance();
-                        await prefs.setBool(
-                          AuthService.autoSyncPreferenceKey,
-                          val,
-                        );
-                        if (mounted) {
-                          setState(() => _autoBackup = val);
-                        }
-                      }
-                    : null,
+                onChanged: isSignedIn ? _setAutoSync : null,
                 activeThumbColor: AppTheme.getPrimaryColor(palette),
               ),
             ],
@@ -995,7 +996,51 @@ class _SettingsScreenState extends State<SettingsScreen>
               ),
             ),
           ),
+          if (isSignedIn && _autoBackup && !_backupKeyReady)
+            _buildBackupNotice(
+              'Backup is paused. Tap Sync now to set up your backup '
+              'passphrase.',
+              mutedColor,
+            ),
+          if (isSignedIn && _foreignLegacyKept)
+            _buildBackupNotice(
+              'An older backup made by another phone on Diary 0.5.0 is still '
+              "in your Google Drive. This phone can't read it. Replace cloud "
+              'backup removes it.',
+              mutedColor,
+            ),
+          if (isSignedIn && _backupKeyReady)
+            TextButton.icon(
+              onPressed: _changePassphrase,
+              icon: const Icon(Icons.key_outlined, size: 18),
+              label: const Text('Change backup passphrase'),
+            ),
+          if (isSignedIn)
+            TextButton.icon(
+              onPressed: _isReplacing || _isSyncing
+                  ? null
+                  : _confirmReplaceCloudBackup,
+              icon: Icon(
+                Icons.cloud_upload_outlined,
+                size: 18,
+                color: Colors.red[600],
+              ),
+              label: Text(
+                'Replace cloud backup with this device',
+                style: TextStyle(color: Colors.red[600]),
+              ),
+            ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildBackupNotice(String text, Color color) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Text(
+        text,
+        style: safeGoogleFont('Quicksand', fontSize: 13, color: color),
       ),
     );
   }
@@ -1070,9 +1115,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                     'be undone.'
               : 'This permanently deletes all diary entries and attachments '
                     'on this device. This cannot be undone.\n\nYou are signed '
-                    'out, so your Google Drive backup is kept. If you sign in '
-                    'and sync again, everything in it comes back to this '
-                    'device.',
+                    'out, so your Google Drive backup is kept, but this '
+                    "device's copy of the backup key is deleted. To restore "
+                    'it, sign in and enter your backup passphrase or recovery '
+                    'code. To remove it, sign in and delete all data again.',
         ),
         actions: [
           TextButton(
@@ -1091,24 +1137,31 @@ class _SettingsScreenState extends State<SettingsScreen>
 
     setState(() => _isDeletingData = true);
     try {
-      final driveService = widget.authService.currentUser != null
-          ? widget.authService.driveService
-          : null;
+      final signedIn = widget.authService.currentUser != null;
       await _dataRightsService.deleteAllData(
         store: widget.entryStore,
-        driveService: driveService,
+        driveService: signedIn ? widget.authService.driveService : null,
       );
       await widget.themeService.clearUserName();
       if (mounted) {
         setState(() {
           _lastSyncAt = null;
+          _backupKeyReady = false;
+          _autoBackup = false;
+          _foreignLegacyKept = false;
         });
       }
       widget.onSyncCompleted?.call();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('All data deleted.'),
+        SnackBar(
+          content: Text(
+            signedIn
+                ? 'All data deleted.'
+                : 'All data on this device deleted. Your Google Drive backup '
+                      "was not removed because you're signed out. Sign in and "
+                      'delete again to remove it.',
+          ),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -1125,13 +1178,195 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
-  Future<void> _runSync() async {
+  DriveService get _drive => widget.authService.driveService;
+
+  BackupKeyStore get _keyStore => _drive.keyStore;
+
+  Future<bool> _hasBackupKey() async {
+    try {
+      return await _keyStore.read() != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _showMessage(String message, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error ? Colors.red : null,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _setAutoSync(bool enabled) async {
+    // Opt-in: the backup only starts once a passphrase is set or the
+    // existing backup is unlocked.
+    if (enabled && !await _ensureBackupKey()) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AuthService.autoSyncPreferenceKey, enabled);
+    if (!mounted) return;
+    setState(() => _autoBackup = enabled);
+    if (enabled && !_isSyncing) await _runSync();
+  }
+
+  /// Makes sure this device holds the backup key: unlocks the existing cloud
+  /// backup, or sets up a new one. Returns false if the user stops.
+  Future<bool> _ensureBackupKey() async {
+    try {
+      if (await _keyStore.read() != null) return true;
+      final backup = await _drive.fetchRemoteBackup();
+      if (!mounted) return false;
+      final ready = backup == null
+          ? await _createBackupKey()
+          : await _unlockBackup(backup);
+      if (mounted) setState(() => _backupKeyReady = ready);
+      return ready;
+    } catch (error) {
+      _showMessage(describeSyncError(error), error: true);
+      return false;
+    }
+  }
+
+  Future<bool> _createBackupKey() async {
+    final passphrase = await showNewPassphraseDialog(context);
+    if (passphrase == null || !mounted) return false;
+    final created = await runWithProgress(
+      context,
+      'Protecting your backup key…',
+      BackupCodec.createKey(passphrase),
+    );
+    if (!mounted ||
+        !await showRecoveryCodeDialog(context, created.recoveryCode)) {
+      return false;
+    }
+    // Stored only after the code was saved, in one write.
+    await _keyStore.write(created.material);
+    return true;
+  }
+
+  Future<bool> _unlockBackup(Uint8List backup) async {
+    final result = await showUnlockBackupDialog(context, backup);
+    if (result == null || !mounted) return false;
+    if (result.replaceRequested) {
+      await _confirmReplaceCloudBackup();
+      return false;
+    }
+    var material = result.material!;
+    if (result.usedRecoveryCode) {
+      // The passphrase was forgotten, so offer to set a new one now.
+      final passphrase = await showNewPassphraseDialog(
+        context,
+        title: 'Set a new backup passphrase',
+      );
+      if (passphrase != null && mounted) {
+        material = await runWithProgress(
+          context,
+          'Protecting your backup key…',
+          BackupCodec.changePassphrase(material, passphrase),
+        );
+      }
+    }
+    await _keyStore.write(material);
+    return true;
+  }
+
+  Future<void> _changePassphrase() async {
+    final security = widget.securityService;
+    if (await security.canAuthenticate() && !await security.authenticate()) {
+      return;
+    }
+    try {
+      final material = await _keyStore.read();
+      if (material == null || !mounted) return;
+      final passphrase = await showNewPassphraseDialog(
+        context,
+        title: 'Change backup passphrase',
+      );
+      if (passphrase == null || !mounted) return;
+      final changed = await runWithProgress(
+        context,
+        'Protecting your backup key…',
+        BackupCodec.changePassphrase(material, passphrase),
+      );
+      await _keyStore.write(changed);
+    } catch (error) {
+      _showMessage(describeSyncError(error), error: true);
+      return;
+    }
+    _showMessage(
+      'Passphrase changed. Your recovery code still works. The backup key '
+      'itself is not replaced, so this does not lock out anyone who already '
+      'had your old passphrase and a copy of the backup.',
+    );
+    if (!_isSyncing) await _runSync();
+  }
+
+  Future<void> _confirmReplaceCloudBackup() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Replace cloud backup?'),
+        content: const Text(
+          "Use this when your cloud backup can't be opened: you forgot the "
+          'passphrase and the recovery code, or this phone lost its key. '
+          "If this phone can't read the cloud backup, it is overwritten with "
+          'the entries on this device, and older backups this phone '
+          "can't read are deleted once the new one is checked. Entries only "
+          "in those backups are lost, and this can't be undone. If this "
+          'phone can read the cloud backup, it is merged instead and nothing '
+          'is lost.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red[600]),
+            child: const Text('Replace'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isReplacing = true);
+    try {
+      if (await _keyStore.read() == null) {
+        if (!await _createBackupKey()) return;
+        if (mounted) setState(() => _backupKeyReady = true);
+      }
+      final result = await _drive.replaceCloudBackup(widget.entryStore);
+      final syncedAt = result.remoteModified ?? DateTime.now();
+      await _saveLastSyncAt(syncedAt);
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() {
+        _lastSyncAt = syncedAt;
+        _foreignLegacyKept =
+            prefs.getBool(DriveService.legacyForeignKeptKey) ?? false;
+      });
+      widget.onSyncCompleted?.call();
+      _showMessage("Cloud backup replaced with this device's entries.");
+    } catch (error) {
+      _showMessage(describeSyncError(error), error: true);
+    } finally {
+      if (mounted) setState(() => _isReplacing = false);
+    }
+  }
+
+  Future<void> _runSync({bool retriedAfterUnlock = false}) async {
+    if (!await _ensureBackupKey()) return;
+    if (!mounted) return;
     setState(() => _isSyncing = true);
     _syncAnimationController.repeat();
+    var unlockAndRetry = false;
     try {
-      final result = await widget.authService.driveService.sync(
-        widget.entryStore,
-      );
+      final result = await _drive.sync(widget.entryStore, interactive: true);
       if (!mounted) return;
       final syncedAt = result.remoteModified ?? DateTime.now();
       await _saveLastSyncAt(syncedAt);
@@ -1150,26 +1385,39 @@ class _SettingsScreenState extends State<SettingsScreen>
         widget.onSyncCompleted!();
       }
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-      );
-    } catch (_) {
+      final prefs = await SharedPreferences.getInstance();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Sync failed: Please check your connection and sign-in status.',
-            ),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
+        setState(
+          () => _foreignLegacyKept =
+              prefs.getBool(DriveService.legacyForeignKeptKey) ?? false,
         );
       }
+      _showMessage(message);
+    } on BackupKeyMismatchException {
+      // Another device set a new key (Replace cloud backup); unlock it.
+      unlockAndRetry = !retriedAfterUnlock;
+      if (!unlockAndRetry) {
+        _showMessage(describeSyncError(const BackupKeyMismatchException()));
+      }
+    } catch (error) {
+      _showMessage(describeSyncError(error), error: true);
     } finally {
       _syncAnimationController.stop();
       if (mounted) {
         setState(() => _isSyncing = false);
       }
+    }
+    if (unlockAndRetry && mounted) {
+      try {
+        final backup = await _drive.fetchRemoteBackup();
+        if (backup == null || !mounted || !await _unlockBackup(backup)) {
+          return;
+        }
+      } catch (error) {
+        _showMessage(describeSyncError(error), error: true);
+        return;
+      }
+      await _runSync(retriedAfterUnlock: true);
     }
   }
 

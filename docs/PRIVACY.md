@@ -29,15 +29,18 @@ Notice at Collection summarizing these categories and purposes.
 - Store and display your diary entries locally.
 - Look up location names when you request them.
 - Transcribe speech when you request dictation.
-- Back up and sync entries to your own Google Drive app folder when you opt in.
+- Back up and sync entries, encrypted with a passphrase only you know, to the
+  hidden app-data folder of your own Google Drive when you opt in.
 - Export or delete your data when you ask the app to do so.
 
 **Retention**
 
 Entries remain on your device until you delete them, empty Trash, or
 auto-delete removes trashed entries after the retention period you select
-(7, 30, or 90 days). Cloud backups remain in your Google Drive app folder
-until you delete all data in Settings or remove them from Drive.
+(7, 30, or 90 days). Cloud backups remain in the hidden app-data folder of
+your Google Drive until you delete all data in Settings while signed in, or
+disconnect Diary from your Google account (Drive settings → Manage apps),
+which removes its hidden app data.
 
 **How to exercise your rights**
 
@@ -57,14 +60,52 @@ advertising or analytics trackers.
   preferences.
 - A random 256-bit encryption key stored in platform secure storage
   (Android Keystore / iOS Keychain), protected by your device lock.
+- If you turn on Drive backup: a separate random 256-bit backup key, kept in
+  platform secure storage, plus that key in wrapped (encrypted) form.
 
 On Android, iOS, and macOS the local SQLite database is encrypted at rest
 with SQLCipher using that key. On Linux, Windows, and web the local SQLite
 database is stored unencrypted. Photo attachments are not encrypted on any
-platform. Drive backup payloads are encrypted with AES-256-GCM before upload.
-The optional biometric lock gates the app's UI; it does not separately
+platform. The database key never leaves the device. The optional biometric
+lock gates the app's UI; it does not separately
 encrypt the database or key, which remain protected by your device lock and
-the operating system's secure storage.
+the operating system's secure storage. While the lock is on, Android also
+blocks screenshots, screen recording and casting of the app.
+
+## Encrypted Drive backup
+
+- **Opt-in:** the backup starts only after you sign in and set a backup
+  passphrase of at least 12 characters. Turning on Auto-sync or tapping Sync
+  now in Settings starts this setup.
+- **Encryption:** entries are compressed and encrypted on your device with
+  AES-256-GCM under the random backup key. That key is stored in the backup
+  only in wrapped form: once with a key derived from your passphrase
+  (Argon2id), and once with a key derived from a one-time recovery code shown
+  at setup.
+- **What is never stored or sent:** your passphrase and your recovery code.
+  The developer cannot decrypt your backup.
+- **Restoring on a new phone** needs your passphrase or your recovery code. If
+  you forget both and lose every device that holds the backup key, nobody can
+  recover the backup.
+- **Changing the passphrase** re-wraps the same backup key; it does not
+  replace it. Someone who already learned your old passphrase or the backup
+  key, and kept a copy of the backup, can still read that copy and later
+  backups. Your recovery code keeps working after a change.
+- **Where it lives:** in the hidden app-data folder of your Google Drive
+  (`drive.appdata` access). Other apps and the Drive file list do not show it.
+- **Older backups:** Diary 0.5.0 and earlier kept `diary.jsonl` or
+  `diary_backup.db` in visible My Drive. The app uses `drive.file` access only
+  to read and remove them: after the encrypted backup is uploaded and checked,
+  Diary merges and permanently deletes those files, including their old
+  revisions. A `diary.jsonl` encrypted by another phone on 0.5.0 can't be read
+  by this phone, so it is left in place until you choose Replace cloud backup
+  or Delete all data while signed in.
+- **Replace cloud backup** (Settings → Cloud sync) is for a cloud backup this
+  phone can't open: you forgot the passphrase and the recovery code, or this
+  phone lost its key. It overwrites that backup with the entries on this
+  phone, then deletes older backups this phone can't read. If this phone can
+  read the cloud backup, it is merged instead and nothing is lost. A backup
+  made by a newer version of Diary is never replaced.
 
 ## Processing that can leave your device
 
@@ -79,11 +120,14 @@ the operating system's secure storage.
   system's speech-recognition service through the `speech_to_text` plugin.
   Processing behavior depends on your platform and device speech settings;
   the developer does not store dictation audio.
-- **Google Sign-In and Google Drive sync (optional):** You can choose to sign
-  in and enable auto-sync. Silent sign-in at launch is skipped unless you have
-  opted into cloud sync. The app requests Google Drive `drive.file` access and
-  reads/writes only its own backup files in your Drive. Backups are encrypted
-  before upload. You can sign out at any time in Settings.
+- **Google Sign-In and Google Drive backup (optional):** You can choose to
+  sign in and enable auto-sync. Silent sign-in at launch is skipped unless you
+  have opted into cloud sync. The app requests Google Drive `drive.appdata`
+  access for its hidden app-data folder and, while older backups remain,
+  `drive.file` access to read and remove the files older versions created in
+  visible My Drive. It cannot see your other Drive files. Backups are
+  encrypted with your passphrase before upload (see "Encrypted Drive backup").
+  You can sign out at any time in Settings.
 
 The developer has no backend server and does not receive your diary entries,
 attachments, or location requests.
@@ -98,10 +142,12 @@ attachments, or location requests.
 - **Delete all data:** Settings → Privacy & data → Delete all data
   permanently deletes all local entries, their copied attachment files, any
   other files in the app's attachment directory, your display name, and
-  local sync preferences. If you are signed in, it also deletes the
-  `diary.jsonl` and legacy `diary_backup.db` backup files from your Google
-  Drive app folder. If you are signed out, the app warns that your Google
-  Drive backup is kept until you sign in and delete it.
+  local sync preferences, and this device's copy of the backup key. If you
+  are signed in, it also deletes the encrypted backup from your Drive's
+  hidden app-data folder and any older `diary.jsonl` and `diary_backup.db`
+  files from My Drive. If you are signed out, the cloud backup is not
+  removed: the app warns before deleting and tells you afterwards. Sign in
+  and run Delete all data again to remove it.
 
 ## Do Not Track and Global Privacy Control
 
