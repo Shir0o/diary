@@ -316,6 +316,91 @@ void main() {
       await BackupCodec.unlockWithPassphrase(header, 'a brand new passphrase');
     });
 
+    test('rotating the key re-uploads and the other device unlocks', () async {
+      final keysA = InMemoryBackupKeyStore(key.material);
+      final keysB = InMemoryBackupKeyStore(key.material);
+      final storeA = InMemoryDiaryEntryStore([entry('1')]);
+      final storeB = InMemoryDiaryEntryStore();
+      final serviceA = device(prefix: 'a_', keys: keysA);
+      final serviceB = device(prefix: 'b_', keys: keysB);
+      await serviceA.sync(storeA);
+      await serviceB.sync(storeB);
+      await storeB.upsertEntry(
+        entry('b-only', updatedAt: DateTime.now().toUtc()),
+      );
+      await serviceB.sync(storeB);
+
+      final rotated = await BackupCodec.rotateKey(
+        keysA.material!,
+        'a rotated passphrase',
+        params: fastKdf,
+      );
+      await storeA.upsertEntry(entry('2', updatedAt: DateTime.now().toUtc()));
+      await serviceA.rotateBackupKey(storeA, rotated.material);
+
+      expect(keysA.material!.keyId, rotated.material.keyId);
+      final header = BackupCodec.readHeader(backup().bytes);
+      expect(header.keyId, rotated.material.keyId);
+      await expectLater(
+        BackupCodec.unlockWithPassphrase(header, passphrase),
+        throwsA(isA<WrongPassphraseException>()),
+      );
+      // The rotation merged the old-key remote entries before uploading.
+      expect(await localIds(storeA), {'1', '2', 'b-only'});
+
+      // B still holds the old key and must unlock the new backup.
+      await expectLater(
+        serviceB.sync(storeB),
+        throwsA(isA<BackupKeyMismatchException>()),
+      );
+      final downloaded = (await serviceB.fetchRemoteBackup())!;
+      await keysB.write(
+        await BackupCodec.unlockAndVerify(downloaded, 'a rotated passphrase'),
+      );
+      await serviceB.sync(storeB);
+      expect(await localIds(storeB), {'1', '2', 'b-only'});
+
+      // B's later uploads keep the new key, passphrase and recovery code.
+      await storeB.upsertEntry(entry('3', updatedAt: DateTime.now().toUtc()));
+      await serviceB.sync(storeB);
+      final latest = BackupCodec.readHeader(backup().bytes);
+      expect(latest.keyId, rotated.material.keyId);
+      expect(
+        (await BackupCodec.unlockWithPassphrase(
+          latest,
+          'a rotated passphrase',
+        )).keyId,
+        rotated.material.keyId,
+      );
+      expect(
+        (await BackupCodec.unlockWithRecoveryCode(
+          latest,
+          rotated.recoveryCode,
+        )).keyId,
+        rotated.material.keyId,
+      );
+
+      // A third device can also unlock the rotated backup with its recovery
+      // code.
+      final keysC = InMemoryBackupKeyStore(key.material);
+      final storeC = InMemoryDiaryEntryStore();
+      final serviceC = device(prefix: 'c_', keys: keysC);
+      await expectLater(
+        serviceC.sync(storeC),
+        throwsA(isA<BackupKeyMismatchException>()),
+      );
+      final forC = (await serviceC.fetchRemoteBackup())!;
+      await keysC.write(
+        await BackupCodec.unlockAndVerify(
+          forC,
+          rotated.recoveryCode,
+          recoveryCode: true,
+        ),
+      );
+      await serviceC.sync(storeC);
+      expect(await localIds(storeC), {'1', '2', 'b-only', '3'});
+    });
+
     test('a passphrase change alone is uploaded', () async {
       final keys = InMemoryBackupKeyStore(key.material);
       final store = InMemoryDiaryEntryStore([entry('1')]);

@@ -238,12 +238,14 @@ class DriveService {
     DiaryEntryStore entryStore, {
     required bool interactive,
     required bool replace,
+    BackupKeyMaterial? rotateTo,
   }) {
     _inFlightInteractive = interactive;
     return _inFlight = _runSyncWithRetry(
       entryStore,
       interactive: interactive,
       replace: replace,
+      rotateTo: rotateTo,
     ).whenComplete(() => _inFlight = null);
   }
 
@@ -260,6 +262,27 @@ class DriveService {
       } catch (_) {}
     }
     return _start(entryStore, interactive: true, replace: true);
+  }
+
+  /// Uploads this device's entries encrypted under [rotatedMaterial], merging
+  /// the current cloud backup first while this device still holds the old key.
+  /// The key store is updated only after the new backup is uploaded and
+  /// verified.
+  Future<SyncResult> rotateBackupKey(
+    DiaryEntryStore entryStore,
+    BackupKeyMaterial rotatedMaterial,
+  ) async {
+    while (_inFlight != null) {
+      try {
+        await _inFlight;
+      } catch (_) {}
+    }
+    return _start(
+      entryStore,
+      interactive: true,
+      replace: false,
+      rotateTo: rotatedMaterial,
+    );
   }
 
   /// The whole v2 backup file in Drive, or null when there is none. Used to
@@ -279,6 +302,7 @@ class DriveService {
     DiaryEntryStore entryStore, {
     required bool interactive,
     required bool replace,
+    BackupKeyMaterial? rotateTo,
   }) async {
     int attempts = 0;
     Object? lastError;
@@ -290,6 +314,7 @@ class DriveService {
           entryStore,
           interactive: interactive,
           replace: replace,
+          rotateTo: rotateTo,
         );
       } catch (e, stackTrace) {
         lastError = e;
@@ -315,11 +340,15 @@ class DriveService {
     DiaryEntryStore entryStore, {
     required bool interactive,
     required bool replace,
+    BackupKeyMaterial? rotateTo,
   }) async {
     final syncStartTime = DateTime.now().toUtc();
     // Without the backup key nothing is uploaded, in any format.
     var material = await keyStore.read();
     if (material == null) throw const BackupSetupRequiredException();
+    final existingMaterial = material;
+    final rotating = rotateTo != null;
+    if (rotating) material = rotateTo;
 
     final prefs = await SharedPreferences.getInstance();
     final legacyDone = prefs.getBool(_key(legacyCleanupDoneKey)) ?? false;
@@ -396,6 +425,7 @@ class DriveService {
         fileId: remote.id,
         etag: lastRemoteEtag ?? '',
       );
+      if (rotating) await keyStore.write(material);
       await _afterUpload(
         prefs,
         client,
@@ -416,8 +446,10 @@ class DriveService {
       etag = client.responseEtag ?? lastRemoteEtag;
       // Any failure here (another key, a newer format, damaged bytes) aborts
       // the sync before anything is written, locally or remotely.
-      final decoded = BackupCodec.decodeWithHeader(material, bytes);
-      material = await _adoptNewerWrappedKeys(material, decoded.header);
+      final decoded = BackupCodec.decodeWithHeader(existingMaterial, bytes);
+      if (!rotating) {
+        material = await _adoptNewerWrappedKeys(material, decoded.header);
+      }
       var remoteEntries = DiaryEntryStore.fromJSONL(
         decoded.jsonl,
       ).where((entry) => !purgedIds.contains(entry.id)).toList();
@@ -448,6 +480,7 @@ class DriveService {
       // Overwriting a backup this device can't read skips If-Match.
       etag: remote == null || overwriteRemote ? null : etag ?? '',
     );
+    if (rotating) await keyStore.write(material);
     if (remote == null && result.id != null) {
       await prefs.setStringList(_key(createdFileIdsKey), [
         ...?prefs.getStringList(_key(createdFileIdsKey)),

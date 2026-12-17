@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:diary/services/backup_codec.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pointycastle/export.dart';
 
 /// The cheapest parameters the reader accepts, to keep tests fast.
 const fastKdf = KdfParams(memoryKib: KdfParams.minMemoryKib, iterations: 1);
@@ -167,6 +168,171 @@ void main() {
         created.material.dataKey,
       );
     });
+
+    test('rotating the key replaces the data key and recovery code', () async {
+      final rotated = await BackupCodec.rotateKey(
+        created.material,
+        'a rotated passphrase',
+        params: fastKdf,
+      );
+      expect(rotated.material.keyId, isNot(created.material.keyId));
+      expect(rotated.material.dataKey, isNot(created.material.dataKey));
+      expect(rotated.recoveryCode, isNot(created.recoveryCode));
+      expect(rotated.material.wrapRevision, created.material.wrapRevision + 1);
+
+      final file = BackupCodec.encode(rotated.material, 'x');
+      final header = BackupCodec.readHeader(file);
+      await expectLater(
+        BackupCodec.unlockWithPassphrase(header, passphrase),
+        throwsA(isA<WrongPassphraseException>()),
+      );
+      await expectLater(
+        BackupCodec.unlockWithRecoveryCode(header, created.recoveryCode),
+        throwsA(isA<WrongPassphraseException>()),
+      );
+      expect(
+        (await BackupCodec.unlockWithPassphrase(
+          header,
+          'a rotated passphrase',
+        )).keyId,
+        rotated.material.keyId,
+      );
+      expect(
+        (await BackupCodec.unlockWithRecoveryCode(
+          header,
+          rotated.recoveryCode,
+        )).keyId,
+        rotated.material.keyId,
+      );
+
+      final oldFile = BackupCodec.encode(created.material, 'old');
+      expect(BackupCodec.decode(created.material, oldFile), 'old');
+      expect(
+        () => BackupCodec.decode(created.material, file),
+        throwsA(isA<BackupKeyMismatchException>()),
+      );
+    });
+
+    test('NFC and NFD forms of a passphrase both unlock', () async {
+      const nfcPassphrase = 'passphrase café';
+      const nfdPassphrase = 'passphrase cafe\u0301';
+      expect(nfdPassphrase, isNot(nfcPassphrase));
+
+      final made = await BackupCodec.createKey(nfdPassphrase, params: fastKdf);
+      final header = BackupCodec.readHeader(
+        BackupCodec.encode(made.material, 'x'),
+      );
+
+      expect(
+        (await BackupCodec.unlockWithPassphrase(header, nfcPassphrase)).dataKey,
+        made.material.dataKey,
+      );
+      expect(
+        (await BackupCodec.unlockWithPassphrase(header, nfdPassphrase)).dataKey,
+        made.material.dataKey,
+      );
+    });
+
+    test('a passphrase change normalises the new passphrase', () async {
+      const nfdPassphrase = 'passphrase cafe\u0301';
+      final changed = await BackupCodec.changePassphrase(
+        created.material,
+        nfdPassphrase,
+        params: fastKdf,
+      );
+      final header = BackupCodec.readHeader(BackupCodec.encode(changed, 'x'));
+      expect(
+        (await BackupCodec.unlockWithPassphrase(
+          header,
+          'passphrase café',
+        )).dataKey,
+        created.material.dataKey,
+      );
+    });
+
+    test('a backup made before normalisation still unlocks', () async {
+      const nfcPassphrase = 'passphrase café';
+      final made = await BackupCodec.createKey(nfcPassphrase, params: fastKdf);
+      final legacy = editHeader(BackupCodec.encode(made.material, 'x'), (h) {
+        final slot =
+            (h['wrapped_keys'] as List).firstWhere(
+                  (s) => (s as Map)['type'] == 'passphrase',
+                )
+                as Map;
+        (slot['kdf'] as Map).remove('norm');
+      });
+      final header = BackupCodec.readHeader(legacy);
+      expect(
+        (await BackupCodec.unlockWithPassphrase(header, nfcPassphrase)).dataKey,
+        made.material.dataKey,
+      );
+      expect(
+        (await BackupCodec.unlockWithPassphrase(
+          header,
+          'passphrase cafe\u0301',
+        )).dataKey,
+        made.material.dataKey,
+      );
+    });
+
+    test(
+      'a legacy backup set with an NFD passphrase unlocks with NFC',
+      () async {
+        const nfcPassphrase = 'passphrase café';
+        const nfdPassphrase = 'passphrase cafe\u0301';
+        final dataKey = Uint8List.fromList(List.generate(32, (i) => i + 1));
+        final keyId = BackupCodec.keyIdFor(dataKey);
+        final salt = Uint8List.fromList(List.generate(16, (i) => i + 2));
+        final nonce = Uint8List.fromList(List.generate(12, (i) => i + 3));
+        final kek = BackupCodec.argon2idSync(
+          utf8.encode(nfdPassphrase),
+          salt,
+          fastKdf,
+        );
+        final cipher = GCMBlockCipher(AESEngine())
+          ..init(
+            true,
+            AEADParameters(
+              KeyParameter(kek),
+              128,
+              nonce,
+              Uint8List.fromList([
+                ...utf8.encode('diary-v2-wrap:passphrase'),
+                ...keyId,
+              ]),
+            ),
+          );
+        final material = BackupKeyMaterial(
+          dataKey: dataKey,
+          wrappedKeys: [
+            WrappedKey(
+              type: WrappedKey.passphraseType,
+              kdf: {
+                'alg': KdfParams.argon2id,
+                'm_kib': fastKdf.memoryKib,
+                't': fastKdf.iterations,
+                'p': fastKdf.parallelism,
+                'salt': base64.encode(salt),
+              },
+              nonce: nonce,
+              ciphertext: cipher.process(dataKey),
+            ),
+          ],
+          wrapRevision: 0,
+        );
+        final header = BackupCodec.readHeader(
+          BackupCodec.encode(material, 'x'),
+        );
+
+        expect(
+          (await BackupCodec.unlockWithPassphrase(
+            header,
+            nfcPassphrase,
+          )).dataKey,
+          dataKey,
+        );
+      },
+    );
 
     test('a passphrase needs at least 12 characters', () async {
       expect(BackupCodec.isAcceptablePassphrase('12345678901'), isFalse);

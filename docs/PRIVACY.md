@@ -80,17 +80,19 @@ blocks screenshots, screen recording and casting of the app.
 - **Encryption:** entries are compressed and encrypted on your device with
   AES-256-GCM under the random backup key. That key is stored in the backup
   only in wrapped form: once with a key derived from your passphrase
-  (Argon2id), and once with a key derived from a one-time recovery code shown
-  at setup.
+  (Argon2id, after Unicode NFC normalisation), and once with a key derived
+  from a one-time recovery code shown at setup or when the key is rotated.
 - **What is never stored or sent:** your passphrase and your recovery code.
   The developer cannot decrypt your backup.
 - **Restoring on a new phone** needs your passphrase or your recovery code. If
   you forget both and lose every device that holds the backup key, nobody can
   recover the backup.
-- **Changing the passphrase** re-wraps the same backup key; it does not
-  replace it. Someone who already learned your old passphrase or the backup
-  key, and kept a copy of the backup, can still read that copy and later
-  backups. Your recovery code keeps working after a change.
+- **Changing the passphrase** (Settings → Cloud sync) creates a new backup key
+  and a new recovery code, then uploads a backup encrypted under the new key.
+  Your old passphrase and old recovery code no longer unlock new uploads, and
+  other devices will ask for the new passphrase or recovery code on their
+  next sync. Copies of earlier backups remain readable with the old passphrase
+  or recovery code.
 - **Where it lives:** in the hidden app-data folder of your Google Drive
   (`drive.appdata` access). Other apps and the Drive file list do not show it.
 - **Older backups:** Diary 0.5.0 and earlier kept `diary.jsonl` or
