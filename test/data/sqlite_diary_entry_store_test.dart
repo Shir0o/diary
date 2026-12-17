@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:diary/data/sqlite_diary_entry_store.dart';
 import 'package:diary/models/diary_entry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late SqliteDiaryEntryStore store;
 
   setUp(() {
@@ -110,6 +114,83 @@ void main() {
     final entries = await store.loadEntries();
     expect(entries, isEmpty);
   });
+
+  test(
+    'permanently deleting an entry removes its unreferenced photo',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('diary_photo_delete');
+      addTearDown(() => dir.delete(recursive: true));
+      final photo = File('${dir.path}/photo.jpg');
+      await photo.writeAsBytes([1, 2, 3]);
+      final entry = DiaryEntry(
+        id: 'with-photo',
+        date: DateTime(2026, 4, 24, 9),
+        title: 'Photo entry',
+        content: 'Photo content',
+        mood: '📝',
+        imageUrls: [photo.path, 'https://example.com/remote.jpg'],
+      );
+      await store.upsertEntry(entry);
+
+      await store.permanentlyDeleteEntry(entry.id);
+
+      expect(await store.loadEntries(), isEmpty);
+      expect(photo.existsSync(), isFalse);
+    },
+  );
+
+  test('purged trashed entries remove their unreferenced photos', () async {
+    final dir = await Directory.systemTemp.createTemp('diary_photo_purge');
+    addTearDown(() => dir.delete(recursive: true));
+    final photo = File('${dir.path}/photo.jpg');
+    await photo.writeAsBytes([1, 2, 3]);
+    final now = DateTime.now().toUtc();
+    final trashed = DiaryEntry(
+      id: 'trashed-photo',
+      date: now.subtract(const Duration(days: 40)),
+      title: 'Trashed',
+      content: 'Trashed content',
+      mood: '📝',
+      imageUrls: [photo.path],
+      isDeleted: true,
+      updatedAt: now.subtract(const Duration(days: 35)),
+    );
+    await store.upsertEntry(trashed);
+
+    await store.deleteEntriesDeletedBefore(
+      now.subtract(const Duration(days: 30)),
+    );
+
+    expect(await store.loadEntries(), isEmpty);
+    expect(photo.existsSync(), isFalse);
+  });
+
+  test(
+    'a photo shared by another entry is kept until it is unreferenced',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('diary_photo_shared');
+      addTearDown(() => dir.delete(recursive: true));
+      final photo = File('${dir.path}/shared.jpg');
+      await photo.writeAsBytes([1, 2, 3]);
+      final first = DiaryEntry(
+        id: 'first',
+        date: DateTime(2026, 4, 24, 9),
+        title: 'First',
+        content: 'First content',
+        mood: '📝',
+        imageUrls: [photo.path],
+      );
+      final second = first.copyWith(id: 'second', title: 'Second');
+      await store.upsertEntry(first);
+      await store.upsertEntry(second);
+
+      await store.permanentlyDeleteEntries(['first']);
+      expect(photo.existsSync(), isTrue);
+
+      await store.permanentlyDeleteEntries(['second']);
+      expect(photo.existsSync(), isFalse);
+    },
+  );
 
   test('deleteAllEntries removes every entry', () async {
     await store.upsertEntry(

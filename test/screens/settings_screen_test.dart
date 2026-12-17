@@ -88,6 +88,7 @@ void main() {
     ).thenAnswer((_) async => {});
 
     when(() => mockThemeService.themeMode).thenReturn(ThemeMode.system);
+    when(() => mockThemeService.clearUserName()).thenAnswer((_) async {});
     when(() => mockThemeService.setThemeMode(any())).thenAnswer((_) async {});
     when(() => mockThemeService.addListener(any())).thenReturn(null);
     when(() => mockThemeService.removeListener(any())).thenReturn(null);
@@ -339,6 +340,7 @@ void main() {
         driveService: null,
       ),
     ).called(1);
+    verify(() => mockThemeService.clearUserName()).called(1);
     expect(syncCompleted, isTrue);
     expect(find.text('All data deleted.'), findsOneWidget);
   });

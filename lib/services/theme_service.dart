@@ -85,4 +85,12 @@ class ThemeService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_userNameKey, name);
   }
+
+  Future<void> clearUserName() async {
+    _userName = 'Sarah';
+    notifyListeners();
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_userNameKey);
+  }
 }

@@ -125,8 +125,8 @@ class GeolocatorLocationService implements LocationService {
     } catch (_) {
       debugPrint('Reverse geocoding failed.');
     }
-    // Fallback coordinates string
-    return '${latitude.toStringAsFixed(4)}, ${longitude.toStringAsFixed(4)}';
+    // Omit the location instead of persisting raw coordinates.
+    return null;
   }
 
   @override
