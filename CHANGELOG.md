@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/Shir0o/diary/compare/v0.7.0...v0.7.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* read app version from platform metadata ([#126](https://github.com/Shir0o/diary/issues/126)) ([51588fe](https://github.com/Shir0o/diary/commit/51588fe8f15c5bf1188bac94d27a788fcc8dc036))
+
 ## [0.7.0](https://github.com/Shir0o/diary/compare/v0.6.0...v0.7.0) (2026-12-17)
 
 
