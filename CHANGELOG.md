@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/Shir0o/diary/compare/v0.7.1...v0.8.0) (2026-12-17)
+
+
+### Features
+
+* **sync:** passphrase-encrypted Drive backup v2 in the app data folder ([#120](https://github.com/Shir0o/diary/issues/120)) ([9221b6c](https://github.com/Shir0o/diary/commit/9221b6c11f7de1e428cbef48005f5cdc0e725f24))
+* **sync:** rotate backup key on passphrase change and NFC-normalise passphrases (closes [#128](https://github.com/Shir0o/diary/issues/128)) ([#130](https://github.com/Shir0o/diary/issues/130)) ([8dda15e](https://github.com/Shir0o/diary/commit/8dda15e1b5a1106cb0261440bd1072469a45fc85))
+
 ## [0.7.1](https://github.com/Shir0o/diary/compare/v0.7.0...v0.7.1) (2026-12-17)
 
 
