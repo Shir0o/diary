@@ -28,12 +28,14 @@ import 'services/encryption_service.dart';
 import 'services/security_service.dart';
 import 'services/theme_service.dart';
 import 'widgets/privacy_cover.dart';
+import 'config/app_config.dart';
 import 'config/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
   await dotenv.load(fileName: '.env', isOptional: true);
+  await AppConfig.loadAppVersion();
   await _launch();
 }
 

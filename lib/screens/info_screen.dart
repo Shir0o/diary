@@ -63,14 +63,14 @@ class InfoScreen extends StatelessWidget {
       icon: Icons.info_outline,
       onBackPressed: onBackPressed,
       isLoading: isLoading,
-      sections: const [
-        InfoSection(
+      sections: [
+        const InfoSection(
           title: 'Diary',
           body:
               'A private journal for writing, reviewing, and reflecting on personal entries.',
         ),
         InfoSection(title: 'Version', body: AppConfig.appVersion),
-        InfoSection(
+        const InfoSection(
           title: 'Privacy Declaration',
           body:
               'We believe your thoughts should remain yours. The Diary app is built on privacy-first principles:\n\n'
