@@ -4,19 +4,35 @@ import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/diary_entry_store.dart';
+import 'attachment_cleanup.dart';
 import 'drive_service.dart';
 
 /// Implements user-initiated data export and deletion (privacy rights flows).
 class DataRightsService {
+  static const _localStatePreferenceKeys = [
+    'user_name',
+    'auto_sync',
+    'last_sync_at',
+    'last_synced_at',
+    'last_remote_etag',
+    'last_remote_version',
+    'last_remote_count',
+    'backup_encryption_verified',
+  ];
+
   final Future<Directory> Function() _exportDirectory;
   final Future<void> Function(File file) _shareFile;
+  final Future<Directory> Function()? _attachmentsDirectory;
 
   DataRightsService({
     Future<Directory> Function()? exportDirectory,
     Future<void> Function(File file)? shareFile,
+    Future<Directory> Function()? attachmentsDirectory,
   }) : _exportDirectory = exportDirectory ?? getTemporaryDirectory,
+       _attachmentsDirectory = attachmentsDirectory,
        _shareFile =
            shareFile ??
            ((file) async {
@@ -77,7 +93,18 @@ class DataRightsService {
     return file;
   }
 
-  Future<void> shareFile(File file) => _shareFile(file);
+  /// Shares the plaintext export, then deletes the temporary ZIP.
+  Future<void> shareFile(File file) async {
+    try {
+      await _shareFile(file);
+    } finally {
+      try {
+        if (await file.exists()) await file.delete();
+      } catch (_) {
+        // Best-effort cleanup of the plaintext export.
+      }
+    }
+  }
 
   Future<void> deleteAllData({
     required DiaryEntryStore store,
@@ -92,19 +119,44 @@ class DataRightsService {
     final entries = await store.loadEntries();
     final localPaths = entries
         .expand((entry) => entry.imageUrls)
-        .where(
-          (path) => !path.startsWith('http://') && !path.startsWith('https://'),
-        )
+        .where((path) => !isRemoteImagePath(path))
         .toSet();
-    for (final path in localPaths) {
-      try {
-        final file = File(path);
-        if (await file.exists()) await file.delete();
-      } catch (_) {
-        // Best-effort cleanup of local attachments; entry deletion continues.
-      }
-    }
+    await deleteLocalImageFiles(localPaths);
 
     await store.deleteAllEntries();
+    await _deleteAttachmentDirectoryContents();
+
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in _localStatePreferenceKeys) {
+      await prefs.remove(key);
+    }
+  }
+
+  Future<void> _deleteAttachmentDirectoryContents() async {
+    try {
+      final directory =
+          await _attachmentsDirectory?.call() ??
+          Directory(
+            p.join(
+              (await getApplicationDocumentsDirectory()).path,
+              'entry_images',
+            ),
+          );
+      if (!await directory.exists()) return;
+      await for (final entity in directory.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is File) {
+          try {
+            await entity.delete();
+          } catch (_) {
+            // Best-effort cleanup of orphaned attachments.
+          }
+        }
+      }
+    } catch (_) {
+      // The attachments directory is unavailable in some environments.
+    }
   }
 }

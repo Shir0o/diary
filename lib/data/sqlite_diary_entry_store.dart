@@ -231,20 +231,39 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
   @override
   Future<void> permanentlyDeleteEntry(String id) async {
     final db = await _openDatabase();
+    final rows = await db.query(
+      _entriesTable,
+      columns: ['image_urls'],
+      where: 'id = ?',
+      whereArgs: [id],
+    );
     await db.delete(_entriesTable, where: 'id = ?', whereArgs: [id]);
     await PurgedEntryLog.record([id]);
+    await _deleteUnreferencedLocalImages(
+      rows.expand((row) => _imageUrlsFromRow(row)),
+    );
   }
 
   @override
   Future<void> permanentlyDeleteEntries(List<String> ids) async {
     if (ids.isEmpty) return;
     final db = await _openDatabase();
+    final placeholders = List.filled(ids.length, '?').join(',');
+    final rows = await db.query(
+      _entriesTable,
+      columns: ['image_urls'],
+      where: 'id IN ($placeholders)',
+      whereArgs: ids,
+    );
     final batch = db.batch();
     for (final id in ids) {
       batch.delete(_entriesTable, where: 'id = ?', whereArgs: [id]);
     }
     await batch.commit(noResult: true);
     await PurgedEntryLog.record(ids);
+    await _deleteUnreferencedLocalImages(
+      rows.expand((row) => _imageUrlsFromRow(row)),
+    );
   }
 
   @override
@@ -268,12 +287,52 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
     final whereArgs = [cutoff.toIso8601String()];
     final purged = await db.query(
       _entriesTable,
-      columns: ['id'],
+      columns: ['id', 'image_urls'],
       where: where,
       whereArgs: whereArgs,
     );
     await db.delete(_entriesTable, where: where, whereArgs: whereArgs);
     await PurgedEntryLog.record(purged.map((row) => row['id']! as String));
+    await _deleteUnreferencedLocalImages(
+      purged.expand((row) => _imageUrlsFromRow(row)),
+    );
+  }
+
+  Iterable<String> _imageUrlsFromRow(Map<String, Object?> row) {
+    final raw = row['image_urls'];
+    if (raw is! String) return const [];
+    try {
+      return (jsonDecode(raw) as List<dynamic>).map((item) => item as String);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _deleteUnreferencedLocalImages(
+    Iterable<String> candidates,
+  ) async {
+    final localPaths = candidates
+        .where(
+          (path) => !path.startsWith('http://') && !path.startsWith('https://'),
+        )
+        .toSet();
+    if (localPaths.isEmpty) return;
+
+    final db = await _openDatabase();
+    final rows = await db.query(_entriesTable, columns: ['image_urls']);
+    final stillReferenced = <String>{};
+    for (final row in rows) {
+      stillReferenced.addAll(_imageUrlsFromRow(row));
+    }
+    for (final path in localPaths) {
+      if (stillReferenced.contains(path)) continue;
+      try {
+        final file = File(path);
+        if (await file.exists()) await file.delete();
+      } catch (_) {
+        // Best-effort cleanup of local attachment files.
+      }
+    }
   }
 
   @override

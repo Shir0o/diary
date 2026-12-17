@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:diary/screens/info_screen.dart';
+import 'package:diary/config/app_config.dart';
 
 void main() {
   group('InfoScreen Widget Tests', () {
     testWidgets('Help screen renders all expected sections', (
       WidgetTester tester,
     ) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
       bool backPressed = false;
 
       await tester.pumpWidget(
@@ -25,8 +29,12 @@ void main() {
       expect(find.text('Backup and privacy'), findsOneWidget);
       expect(find.text('Security and biometrics'), findsOneWidget);
 
-      expect(find.textContaining('SQLite database'), findsOneWidget);
-      expect(find.textContaining('secure biometric API'), findsOneWidget);
+      expect(find.textContaining('SQLCipher'), findsOneWidget);
+      expect(find.textContaining('biometric API'), findsOneWidget);
+      expect(
+        find.textContaining('does not encrypt the database'),
+        findsOneWidget,
+      );
 
       // Test back button
       await tester.tap(find.byIcon(Icons.arrow_back));
@@ -54,12 +62,14 @@ void main() {
       expect(find.text('Version'), findsOneWidget);
       expect(find.text('Privacy Declaration'), findsOneWidget);
 
-      expect(find.text('0.1.0'), findsOneWidget);
+      expect(find.text(AppConfig.appVersion), findsOneWidget);
       expect(find.textContaining('privacy-first principles'), findsOneWidget);
       expect(
         find.textContaining('Google Drive synchronization'),
         findsOneWidget,
       );
+      expect(find.textContaining('no remote servers'), findsNothing);
+      expect(find.textContaining('Linux, Windows, and web'), findsOneWidget);
 
       // Test back button
       await tester.tap(find.byIcon(Icons.arrow_back));
@@ -89,6 +99,12 @@ void main() {
       expect(find.textContaining('SQLCipher'), findsOneWidget);
       expect(find.textContaining('Nominatim'), findsOneWidget);
       expect(find.textContaining('export all entries'), findsOneWidget);
+      expect(find.textContaining('Do Not Track'), findsOneWidget);
+      expect(find.textContaining('plaintext ZIP'), findsOneWidget);
+      expect(
+        find.textContaining('Raw coordinates are not stored'),
+        findsOneWidget,
+      );
     });
   });
 }

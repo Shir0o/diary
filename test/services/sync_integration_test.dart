@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -8,9 +9,11 @@ import 'package:diary/services/drive_service.dart';
 import 'package:diary/models/diary_entry.dart';
 import 'package:diary/data/diary_entry_store.dart';
 import 'package:diary/data/in_memory_diary_entry_store.dart';
+import 'package:diary/data/sqlite_diary_entry_store.dart';
 import 'package:diary/data/purged_entry_log.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class MockGoogleSignIn extends Mock implements GoogleSignIn {}
 
@@ -25,6 +28,8 @@ void main() {
     String remoteVersion = '0';
     DateTime remoteModifiedTime = DateTime(2026, 5, 19, 12, 0);
     bool remoteExists = false;
+    bool legacyExists = false;
+    List<int> legacyBytes = const [];
 
     // A counter to inject failures for testing optimistic concurrency retry
     int inject412Count = 0;
@@ -63,6 +68,8 @@ void main() {
       remoteVersion = '0';
       remoteModifiedTime = DateTime(2026, 5, 19, 12, 0);
       remoteExists = false;
+      legacyExists = false;
+      legacyBytes = const [];
       inject412Count = 0;
 
       mockClient = MockClient((request) async {
@@ -72,6 +79,24 @@ void main() {
 
         if (method == 'GET' && path == '/drive/v3/files') {
           final q = uri.queryParameters['q'] ?? '';
+          if (q.contains('diary_backup.db')) {
+            return http.Response(
+              json.encode({
+                'kind': 'drive#fileList',
+                'files': legacyExists
+                    ? [
+                        {
+                          'id': 'file-legacy-id',
+                          'name': 'diary_backup.db',
+                          'modifiedTime': remoteModifiedTime.toIso8601String(),
+                        },
+                      ]
+                    : [],
+              }),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }
           if (q.contains('diary.jsonl')) {
             if (remoteExists) {
               return http.Response(
@@ -103,6 +128,32 @@ void main() {
             200,
             headers: {'content-type': 'application/json'},
           );
+        }
+
+        if (method == 'GET' && path == '/drive/v3/files/file-legacy-id') {
+          final alt = uri.queryParameters['alt'];
+          if (alt == 'media') {
+            return http.Response.bytes(
+              legacyBytes,
+              200,
+              headers: {'content-type': 'application/octet-stream'},
+            );
+          }
+          return http.Response(
+            json.encode({
+              'id': 'file-legacy-id',
+              'name': 'diary_backup.db',
+              'modifiedTime': remoteModifiedTime.toIso8601String(),
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+
+        if (method == 'DELETE' && path == '/drive/v3/files/file-legacy-id') {
+          legacyExists = false;
+          legacyBytes = const [];
+          return http.Response('', 204);
         }
 
         if (method == 'GET' && path == '/drive/v3/files/file-jsonl-id') {
@@ -393,6 +444,156 @@ void main() {
         expect(entriesB.map((e) => e.id), contains('secret-1'));
 
         await expectLater(serviceC.sync(storeC), throwsA(anything));
+      },
+    );
+
+    test('legacy diary_backup.db is migrated and deleted from Drive', () async {
+      final tempDir = await Directory.systemTemp.createTemp('legacy_sync');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final legacyPath = '${tempDir.path}/legacy.db';
+      sqfliteFfiInit();
+      final legacyDb = await databaseFactoryFfi.openDatabase(
+        legacyPath,
+        options: OpenDatabaseOptions(
+          version: 5,
+          onCreate: (db, version) async {
+            await db.execute('''
+                CREATE TABLE entries (
+                  id TEXT PRIMARY KEY,
+                  date TEXT NOT NULL,
+                  title TEXT NOT NULL,
+                  content TEXT NOT NULL,
+                  mood TEXT NOT NULL,
+                  location TEXT,
+                  image_urls TEXT NOT NULL,
+                  tags TEXT NOT NULL,
+                  is_archived INTEGER NOT NULL,
+                  is_deleted INTEGER NOT NULL,
+                  updated_at TEXT
+                )
+              ''');
+          },
+        ),
+      );
+      await legacyDb.insert('entries', {
+        'id': 'legacy-entry',
+        'date': DateTime(2026, 5, 1, 9).toIso8601String(),
+        'title': 'Legacy',
+        'content': 'Legacy secret content',
+        'mood': '📝',
+        'image_urls': '[]',
+        'tags': '[]',
+        'is_archived': 0,
+        'is_deleted': 0,
+        'updated_at': DateTime(2026, 5, 1, 9).toIso8601String(),
+      });
+      await legacyDb.close();
+      legacyBytes = await File(legacyPath).readAsBytes();
+      legacyExists = true;
+
+      final key = base64Encode(List<int>.generate(32, (index) => index));
+      final store = SqliteDiaryEntryStore(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      addTearDown(store.close);
+      final service = DriveService(
+        mockGoogleSignIn,
+        testClient: mockClient,
+        encryptionKey: key,
+        tempDatabaseDirectory: () async => tempDir.path,
+      );
+
+      final result = await service.sync(store);
+
+      expect(result.outcome, SyncOutcome.uploaded);
+      expect((await store.loadEntries()).map((e) => e.id), ['legacy-entry']);
+      expect(legacyExists, isFalse);
+      expect(remoteExists, isTrue);
+      expect(remoteJsonl, contains('AES-256-GCM'));
+      expect(remoteJsonl, isNot(contains('Legacy secret content')));
+      expect(File('${tempDir.path}/temp_import.db').existsSync(), isFalse);
+    });
+
+    test('a failed legacy import still deletes temp_import.db', () async {
+      final tempDir = await Directory.systemTemp.createTemp('legacy_sync_fail');
+      addTearDown(() => tempDir.delete(recursive: true));
+      legacyBytes = utf8.encode('not a sqlite database');
+      legacyExists = true;
+      final store = SqliteDiaryEntryStore(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      addTearDown(store.close);
+      final service = DriveService(
+        mockGoogleSignIn,
+        testClient: mockClient,
+        tempDatabaseDirectory: () async => tempDir.path,
+      );
+
+      await expectLater(service.sync(store), throwsA(anything));
+
+      expect(File('${tempDir.path}/temp_import.db').existsSync(), isFalse);
+      expect(legacyExists, isTrue);
+    });
+
+    test(
+      'a stray legacy diary_backup.db is removed when diary.jsonl exists',
+      () async {
+        remoteExists = true;
+        remoteVersion = '2';
+        remoteJsonl = DiaryEntryStore.toJSONL([
+          DiaryEntry(
+            id: 'remote-1',
+            date: DateTime(2026, 5, 1, 9),
+            title: 'Remote',
+            content: 'Remote content',
+            mood: '📝',
+          ),
+        ]);
+        legacyExists = true;
+        legacyBytes = [1, 2, 3];
+        final store = InMemoryDiaryEntryStore();
+        final service = DriveService(mockGoogleSignIn, testClient: mockClient);
+
+        await service.sync(store);
+
+        expect(legacyExists, isFalse);
+        expect((await store.loadEntries()).map((e) => e.id), ['remote-1']);
+      },
+    );
+
+    test(
+      'plaintext diary.jsonl is re-encrypted even when the remote version is unchanged',
+      () async {
+        final key = base64Encode(List<int>.generate(32, (_) => 3));
+        final entry = DiaryEntry(
+          id: 'legacy-1',
+          date: DateTime(2026, 5, 1, 9),
+          title: 'Legacy',
+          content: 'Legacy plaintext content',
+          mood: '📝',
+        );
+        remoteExists = true;
+        remoteVersion = '5';
+        remoteJsonl = DiaryEntryStore.toJSONL([entry]);
+        SharedPreferences.setMockInitialValues({
+          'last_remote_version': '5',
+          'last_remote_count': 1,
+          'last_synced_at': DateTime.now().toUtc().toIso8601String(),
+        });
+        final store = InMemoryDiaryEntryStore([entry]);
+        final service = DriveService(
+          mockGoogleSignIn,
+          testClient: mockClient,
+          encryptionKey: key,
+        );
+
+        final result = await service.sync(store);
+
+        expect(result.outcome, SyncOutcome.uploaded);
+        expect(remoteJsonl, contains('AES-256-GCM'));
+        expect(remoteJsonl, isNot(contains('Legacy plaintext content')));
       },
     );
 

@@ -55,6 +55,8 @@ class DriveService {
 
   Future<SyncResult>? _inFlight;
 
+  final Future<String> Function()? _tempDatabaseDirectory;
+
   final GoogleSignInAccount? Function()? _currentUserProvider;
 
   DriveService(
@@ -63,9 +65,11 @@ class DriveService {
     http.Client? testClient,
     String preferencePrefix = '',
     String? encryptionKey,
+    Future<String> Function()? tempDatabaseDirectory,
   }) : _currentUserProvider = currentUserProvider,
        _testClient = testClient,
        _prefPrefix = preferencePrefix,
+       _tempDatabaseDirectory = tempDatabaseDirectory,
        _cipher = encryptionKey == null ? null : BackupCipher(encryptionKey);
 
   Future<SyncResult> sync(DiaryEntryStore entryStore) {
@@ -118,6 +122,9 @@ class DriveService {
     final lastRemoteVersion = prefs.getString(
       '${_prefPrefix}last_remote_version',
     );
+    final backupEncryptionVerified =
+        prefs.getBool('${_prefPrefix}backup_encryption_verified') ?? false;
+    final needsEncryptionUpgrade = _cipher != null && !backupEncryptionVerified;
     final lastSyncedAt = lastSyncedIso != null
         ? DateTime.parse(lastSyncedIso)
         : DateTime.fromMillisecondsSinceEpoch(0);
@@ -135,53 +142,65 @@ class DriveService {
 
     final hasRemote = fileList.files != null && fileList.files!.isNotEmpty;
 
+    // Check for legacy backup files, including strays left next to a current
+    // backup, so plaintext copies are removed from Drive.
+    final legacyQuery = "name = '$_legacyBackupFileName' and trashed = false";
+    final legacyList = await driveApi.files.list(
+      q: legacyQuery,
+      spaces: 'drive',
+      $fields: 'files(id,modifiedTime)',
+    );
+    final legacyFiles = legacyList.files ?? const <drive.File>[];
+
     if (!hasRemote) {
-      // Check for legacy backup
-      final legacyQuery = "name = '$_legacyBackupFileName' and trashed = false";
-      final legacyList = await driveApi.files.list(
-        q: legacyQuery,
-        spaces: 'drive',
-        $fields: 'files(id,modifiedTime)',
-      );
-
-      final hasLegacy =
-          legacyList.files != null && legacyList.files!.isNotEmpty;
-
-      if (hasLegacy) {
+      if (legacyFiles.isNotEmpty) {
         // Migration flow: download legacy, load entries, merge with local, save, and upload jsonl
-        final legacyFile = legacyList.files!.first;
+        final legacyFile = legacyFiles.first;
         final legacyFileId = legacyFile.id!;
 
-        final tempPath = p.join(
-          await sqflite.getDatabasesPath(),
-          'temp_import.db',
-        );
+        final tempDir =
+            await (_tempDatabaseDirectory?.call() ??
+                sqflite.getDatabasesPath());
+        final tempPath = p.join(tempDir, 'temp_import.db');
         final tempFile = File(tempPath);
         if (await tempFile.exists()) {
           await tempFile.delete();
         }
 
-        final drive.Media downloadMedia =
-            await driveApi.files.get(
-                  legacyFileId,
-                  downloadOptions: drive.DownloadOptions.fullMedia,
-                )
-                as drive.Media;
+        final List<DiaryEntry> importedEntries;
+        try {
+          final drive.Media downloadMedia =
+              await driveApi.files.get(
+                    legacyFileId,
+                    downloadOptions: drive.DownloadOptions.fullMedia,
+                  )
+                  as drive.Media;
 
-        final IOSink sink = tempFile.openWrite();
-        await sink.addStream(downloadMedia.stream);
-        await sink.close();
+          final IOSink sink = tempFile.openWrite();
+          try {
+            await sink.addStream(downloadMedia.stream);
+          } finally {
+            await sink.close();
+          }
 
-        // Load entries from legacy db
-        final tempStore = SqliteDiaryEntryStore(
-          databasePath: tempPath,
-          databaseFactory: entryStore is SqliteDiaryEntryStore
-              ? entryStore.databaseFactory
-              : null,
-        );
-        final importedEntries = await tempStore.loadEntries();
-        await tempStore.close();
-        await tempFile.delete();
+          // Load entries from legacy db
+          final tempStore = SqliteDiaryEntryStore(
+            databasePath: tempPath,
+            databaseFactory: entryStore is SqliteDiaryEntryStore
+                ? entryStore.databaseFactory
+                : null,
+          );
+          try {
+            importedEntries = await tempStore.loadEntries();
+          } finally {
+            await tempStore.close();
+          }
+        } finally {
+          for (final suffix in ['', '-wal', '-shm', '-journal']) {
+            final file = File('$tempPath$suffix');
+            if (await file.exists()) await file.delete();
+          }
+        }
 
         // Merge with local
         final localEntries = await entryStore.loadEntries();
@@ -194,6 +213,10 @@ class DriveService {
         // Upload merged entries to new diary.jsonl file
         final result = await _uploadNewFile(client, mergedEntries);
         await _afterUpload(prefs, mergedEntries, purgedIds);
+        for (final file in legacyFiles) {
+          final id = file.id;
+          if (id != null) await driveApi.files.delete(id);
+        }
 
         // Update sync state
         await prefs.setString(
@@ -241,6 +264,11 @@ class DriveService {
 
     final remoteFile = fileList.files!.first;
     final remoteFileId = remoteFile.id!;
+    // Remove any stray legacy plaintext backup once diary.jsonl exists.
+    for (final file in legacyFiles) {
+      final id = file.id;
+      if (id != null) await driveApi.files.delete(id);
+    }
     final remoteVersion = remoteFile.version;
     final remoteModified = remoteFile.modifiedTime;
 
@@ -255,7 +283,8 @@ class DriveService {
 
     if (remoteVersion != null &&
         remoteVersion == lastRemoteVersion &&
-        !localShrank) {
+        !localShrank &&
+        !needsEncryptionUpgrade) {
       // Remote unchanged since last sync.
       // Check if we have local changes: entries with updatedAt > lastSyncedAt
       final localEntries = localEntriesBeforeSync;
@@ -356,6 +385,9 @@ class DriveService {
     Set<String> purgedIds,
   ) async {
     await prefs.setInt('${_prefPrefix}last_remote_count', entries.length);
+    if (_cipher != null) {
+      await prefs.setBool('${_prefPrefix}backup_encryption_verified', true);
+    }
     await PurgedEntryLog.clear(prefs, purgedIds);
   }
 
@@ -429,6 +461,7 @@ class DriveService {
     await prefs.remove('${_prefPrefix}last_remote_version');
     await prefs.remove('${_prefPrefix}last_remote_count');
     await prefs.remove('${_prefPrefix}last_sync_at');
+    await prefs.remove('${_prefPrefix}backup_encryption_verified');
   }
 
   Future<http.Client> _getAuthenticatedClient() async {

@@ -12,6 +12,7 @@ import '../services/drive_service.dart';
 import '../services/security_service.dart';
 import '../services/theme_service.dart';
 import '../config/app_theme.dart';
+import '../config/app_config.dart';
 import '../data/diary_entry_store.dart';
 import '../data/sqlite_diary_entry_store.dart';
 import '../widgets/skeleton_loader.dart';
@@ -1019,7 +1020,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         ),
         const SizedBox(height: 4),
         Text(
-          'Version 1.0.0',
+          'Version ${AppConfig.appVersion}',
           style: safeGoogleFont(
             'Space Mono',
             fontSize: 10,
@@ -1097,6 +1098,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         store: widget.entryStore,
         driveService: driveService,
       );
+      await widget.themeService.clearUserName();
       if (mounted) {
         setState(() {
           _lastSyncAt = null;
