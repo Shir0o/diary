@@ -1,18 +1,19 @@
 import 'package:diary/screens/backup_dialogs.dart';
 import 'package:diary/services/backup_codec.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   late NewBackupKey key;
-  late BackupHeader header;
+  late Uint8List backup;
 
   setUpAll(() async {
     key = await BackupCodec.createKey(
       'correct horse battery',
       params: const KdfParams(memoryKib: KdfParams.minMemoryKib, iterations: 1),
     );
-    header = BackupCodec.readHeader(BackupCodec.encode(key.material, ''));
+    backup = BackupCodec.encode(key.material, '');
   });
 
   Future<T?> open<T>(
@@ -91,7 +92,7 @@ void main() {
     UnlockResult? result;
     await open<UnlockResult>(
       tester,
-      (context) async => result = await showUnlockBackupDialog(context, header),
+      (context) async => result = await showUnlockBackupDialog(context, backup),
     );
 
     await tester.tap(find.text('Use a recovery code instead'));
@@ -114,12 +115,43 @@ void main() {
     UnlockResult? result;
     await open<UnlockResult>(
       tester,
-      (context) async => result = await showUnlockBackupDialog(context, header),
+      (context) async => result = await showUnlockBackupDialog(context, backup),
     );
 
     await tester.tap(find.text('Forgot both? Replace the cloud backup'));
     await tester.pumpAndSettle();
     expect(result!.replaceRequested, isTrue);
     expect(result!.material, isNull);
+  });
+
+  testWidgets('a copied recovery code is cleared, other text is kept', (
+    tester,
+  ) async {
+    String? clipboard;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard = (call.arguments as Map)['text'] as String?;
+        } else if (call.method == 'Clipboard.getData') {
+          return {'text': clipboard};
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    clipboard = key.recoveryCode;
+    await clearRecoveryCodeFromClipboard(key.recoveryCode)();
+    expect(clipboard, isEmpty);
+
+    clipboard = 'something else';
+    await clearRecoveryCodeFromClipboard(key.recoveryCode)();
+    expect(clipboard, 'something else');
   });
 }

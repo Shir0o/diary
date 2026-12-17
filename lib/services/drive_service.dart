@@ -99,6 +99,13 @@ class EtagClient extends http.BaseClient {
   }
 }
 
+/// Turns a Google authorization into an HTTP client for [scopes].
+typedef AuthorizedClientFactory =
+    http.Client Function(
+      GoogleSignInClientAuthorization authorization,
+      List<String> scopes,
+    );
+
 /// Reads entries from a downloaded legacy `diary_backup.db`.
 typedef LegacyDatabaseReader =
     Future<List<DiaryEntry>> Function(
@@ -122,9 +129,15 @@ class DriveService {
   static const backupFileName = 'diary-backup.v2.bin';
   static const legacyBackupFileName = 'diary.jsonl';
   static const legacyDatabaseFileName = 'diary_backup.db';
-  static const List<String> scopes = [
-    drive.DriveApi.driveFileScope,
+
+  /// All the v2 backup needs.
+  static const List<String> backupScopes = [drive.DriveApi.driveAppdataScope];
+
+  /// Also needed while backups from v0.5.0 and earlier may remain in visible
+  /// My Drive. Without `drive.file` that step is skipped (not marked done).
+  static const List<String> legacyScopes = [
     drive.DriveApi.driveAppdataScope,
+    drive.DriveApi.driveFileScope,
   ];
 
   /// Set once the legacy files are merged into a verified v2 backup and
@@ -138,12 +151,20 @@ class DriveService {
   static const _mimeType = 'application/octet-stream';
   static const _uploadFields = 'id,version,modifiedTime,md5Checksum';
 
-  // v2 sync state uses its own keys so v1 state can't leak in.
-  static const _syncStateKeys = [
+  /// Backup files this device created, so a duplicate left by two devices
+  /// setting up at once can be cleaned up by the device that made it.
+  static const createdFileIdsKey = 'v2_created_file_ids';
+
+  /// Local sync state for the v2 backup (plus the old v1 keys). "Delete all
+  /// data" clears it on this device whether or not the user is signed in.
+  static const localSyncStateKeys = [
     'v2_last_synced_at',
     'v2_last_remote_etag',
     'v2_last_remote_version',
+    'v2_last_remote_file_id',
     'v2_last_remote_count',
+    'v2_last_wrap_digest',
+    createdFileIdsKey,
     legacyCleanupDoneKey,
     legacyForeignKeptKey,
     'last_synced_at',
@@ -157,9 +178,12 @@ class DriveService {
   final String _prefPrefix;
   final BackupCipher? _legacyCipher;
   final BackupKeyStore keyStore;
-  final LegacyDatabaseReader _readLegacyDatabase;
+
+  final AuthorizedClientFactory _clientFactory;
+  final Future<String> Function()? _tempDatabaseDirectory;
 
   Future<SyncResult>? _inFlight;
+  bool _inFlightInteractive = false;
 
   final GoogleSignInAccount? Function()? _currentUserProvider;
 
@@ -171,14 +195,23 @@ class DriveService {
     String? encryptionKey,
     BackupKeyStore? backupKeyStore,
     LegacyDatabaseReader? legacyDatabaseReader,
+    Future<String> Function()? tempDatabaseDirectory,
+    @visibleForTesting AuthorizedClientFactory? clientFactory,
   }) : _currentUserProvider = currentUserProvider,
+       _tempDatabaseDirectory = tempDatabaseDirectory,
+       _clientFactory =
+           clientFactory ??
+           ((authorization, scopes) =>
+               authorization.authClient(scopes: scopes)),
        _testClient = testClient,
        _prefPrefix = preferencePrefix,
        _legacyCipher = encryptionKey == null
            ? null
            : BackupCipher(encryptionKey),
        keyStore = backupKeyStore ?? BackupKeyStore(),
-       _readLegacyDatabase = legacyDatabaseReader ?? _readLegacyDatabaseFile;
+       _readLegacyDatabase = legacyDatabaseReader;
+
+  final LegacyDatabaseReader? _readLegacyDatabase;
 
   String _key(String name) => '$_prefPrefix$name';
 
@@ -188,40 +221,58 @@ class DriveService {
   Future<SyncResult> sync(
     DiaryEntryStore entryStore, {
     bool interactive = false,
+  }) async {
+    final running = _inFlight;
+    if (running != null) {
+      // A tap during auto-sync must still be able to ask for permission.
+      if (!interactive || _inFlightInteractive) return running;
+      try {
+        await running;
+      } catch (_) {}
+      return sync(entryStore, interactive: interactive);
+    }
+    return _start(entryStore, interactive: interactive, replace: false);
+  }
+
+  Future<SyncResult> _start(
+    DiaryEntryStore entryStore, {
+    required bool interactive,
+    required bool replace,
   }) {
-    return _inFlight ??= _runSyncWithRetry(
+    _inFlightInteractive = interactive;
+    return _inFlight = _runSyncWithRetry(
       entryStore,
       interactive: interactive,
-      replace: false,
+      replace: replace,
     ).whenComplete(() => _inFlight = null);
   }
 
   /// Uploads this device's entries over a cloud backup it can't read (made
-  /// with a lost key or a forgotten passphrase, or damaged). Old v0.5.0
-  /// backups this device can't read are deleted, but only after the new
-  /// backup is verified. Readable old backups are merged in first.
+  /// with a lost key or a forgotten passphrase, or damaged). A backup this
+  /// device can read is merged instead, and one in a newer format is never
+  /// replaced. Old v0.5.0 backups this device can't read are deleted, but
+  /// only after the new backup is verified. Readable old backups are merged
+  /// in first.
   Future<SyncResult> replaceCloudBackup(DiaryEntryStore entryStore) async {
     while (_inFlight != null) {
       try {
         await _inFlight;
       } catch (_) {}
     }
-    return _inFlight = _runSyncWithRetry(
-      entryStore,
-      interactive: true,
-      replace: true,
-    ).whenComplete(() => _inFlight = null);
+    return _start(entryStore, interactive: true, replace: true);
   }
 
-  /// The header of the v2 backup in Drive, or null when there is none. Used
-  /// to unlock an existing backup on a new device.
-  Future<BackupHeader?> fetchRemoteHeader() async {
+  /// The whole v2 backup file in Drive, or null when there is none. Used to
+  /// unlock an existing backup (see [BackupCodec.unlockAndVerify]).
+  Future<Uint8List?> fetchRemoteBackup() async {
     final api = drive.DriveApi(
-      await _getAuthenticatedClient(interactive: true),
+      await _authorizedClient(interactive: true, required: backupScopes),
     );
     final remote = await _findBackup(api);
     if (remote == null) return null;
-    return BackupCodec.readHeader(await _download(api, remote.id!));
+    final bytes = await _download(api, remote.id!);
+    BackupCodec.readHeader(bytes);
+    return bytes;
   }
 
   Future<SyncResult> _runSyncWithRetry(
@@ -270,14 +321,22 @@ class DriveService {
     var material = await keyStore.read();
     if (material == null) throw const BackupSetupRequiredException();
 
-    final rawClient = await _getAuthenticatedClient(interactive: interactive);
     final prefs = await SharedPreferences.getInstance();
+    final legacyDone = prefs.getBool(_key(legacyCleanupDoneKey)) ?? false;
+    final wantsLegacy = replace || !legacyDone;
+    final rawClient = await _authorizedClient(
+      interactive: interactive,
+      required: backupScopes,
+      request: wantsLegacy ? legacyScopes : backupScopes,
+    );
     final lastRemoteEtag = prefs.getString(_key('v2_last_remote_etag'));
     final client = EtagClient(rawClient, lastRemoteEtag);
     final driveApi = drive.DriveApi(client);
 
     final lastSyncedIso = prefs.getString(_key('v2_last_synced_at'));
     final lastRemoteVersion = prefs.getString(_key('v2_last_remote_version'));
+    final lastRemoteFileId = prefs.getString(_key('v2_last_remote_file_id'));
+    final lastWrapDigest = prefs.getString(_key('v2_last_wrap_digest'));
     final lastSyncedAt = lastSyncedIso != null
         ? DateTime.parse(lastSyncedIso)
         : DateTime.fromMillisecondsSinceEpoch(0);
@@ -286,10 +345,26 @@ class DriveService {
     final purgedIds = PurgedEntryLog.load(prefs);
 
     final remote = await _findBackup(driveApi);
-    final legacyDone = prefs.getBool(_key(legacyCleanupDoneKey)) ?? false;
-    final legacy = replace || !legacyDone
-        ? await _readLegacy(driveApi, entryStore)
-        : null;
+    final legacyApi = wantsLegacy ? await _legacyApi() : null;
+    final legacy = legacyApi == null
+        ? null
+        : await _readLegacy(legacyApi, entryStore);
+
+    // Replace only overwrites a backup this device can't read. A newer format
+    // is refused; a readable one is merged like a normal sync.
+    Uint8List? remoteBytes;
+    var overwriteRemote = false;
+    if (remote != null && replace) {
+      remoteBytes = await _download(driveApi, remote.id!);
+      // UnsupportedBackupFormatException (a newer app) propagates.
+      try {
+        BackupCodec.decode(material, remoteBytes);
+      } on BackupKeyMismatchException {
+        overwriteRemote = true;
+      } on CorruptBackupException {
+        overwriteRemote = true;
+      }
+    }
 
     // Fewer local entries than were last uploaded (or no count recorded yet)
     // can mean local data was lost, e.g. by an interrupted migration. Never
@@ -304,11 +379,13 @@ class DriveService {
         legacy == null &&
         remote.version != null &&
         remote.version == lastRemoteVersion &&
+        remote.id == lastRemoteFileId &&
         !localShrank) {
-      // Remote unchanged since last sync.
-      final hasLocalChanges = localEntries.any(
-        (entry) => entry.updatedAt.isAfter(lastSyncedAt),
-      );
+      // Remote unchanged since last sync. A passphrase change that hasn't
+      // been uploaded yet counts as a local change.
+      final hasLocalChanges =
+          material.wrapDigest != lastWrapDigest ||
+          localEntries.any((entry) => entry.updatedAt.isAfter(lastSyncedAt));
       if (!hasLocalChanges) {
         return SyncResult(SyncOutcome.alreadyInSync, remote.modifiedTime);
       }
@@ -323,17 +400,19 @@ class DriveService {
         prefs,
         client,
         result,
+        material,
         localEntries,
         purgedIds,
         syncStartTime,
       );
+      await _removeOwnDuplicates(driveApi, prefs, material, result.id!);
       return SyncResult(SyncOutcome.uploaded, result.modifiedTime);
     }
 
     var mergedEntries = localEntries;
     var etag = lastRemoteEtag;
-    if (remote != null && !replace) {
-      final bytes = await _download(driveApi, remote.id!);
+    if (remote != null && !overwriteRemote) {
+      final bytes = remoteBytes ?? await _download(driveApi, remote.id!);
       etag = client.responseEtag ?? lastRemoteEtag;
       // Any failure here (another key, a newer format, damaged bytes) aborts
       // the sync before anything is written, locally or remotely.
@@ -366,21 +445,30 @@ class DriveService {
       material,
       mergedEntries,
       fileId: remote?.id,
-      // Replacing overwrites whatever is there, so it skips If-Match.
-      etag: remote == null || replace ? null : etag ?? '',
+      // Overwriting a backup this device can't read skips If-Match.
+      etag: remote == null || overwriteRemote ? null : etag ?? '',
     );
+    if (remote == null && result.id != null) {
+      await prefs.setStringList(_key(createdFileIdsKey), [
+        ...?prefs.getStringList(_key(createdFileIdsKey)),
+        result.id!,
+      ]);
+    }
     await _afterUpload(
       prefs,
       client,
       result,
+      material,
       mergedEntries,
       purgedIds,
       syncStartTime,
     );
+    await _removeOwnDuplicates(driveApi, prefs, material, result.id!);
 
     if (legacy != null) {
       await _cleanUpLegacy(
         driveApi,
+        legacyApi!,
         prefs,
         material,
         result.id!,
@@ -396,11 +484,13 @@ class DriveService {
     SharedPreferences prefs,
     EtagClient client,
     drive.File result,
+    BackupKeyMaterial material,
     List<DiaryEntry> entries,
     Set<String> purgedIds,
     DateTime syncStartTime,
   ) async {
     await prefs.setInt(_key('v2_last_remote_count'), entries.length);
+    await prefs.setString(_key('v2_last_wrap_digest'), material.wrapDigest);
     await PurgedEntryLog.clear(prefs, purgedIds);
     await prefs.setString(
       _key('v2_last_synced_at'),
@@ -412,6 +502,10 @@ class DriveService {
     if (result.version != null) {
       await prefs.setString(_key('v2_last_remote_version'), result.version!);
     }
+    // Versions are per file: a different (older) file is a different remote.
+    if (result.id != null) {
+      await prefs.setString(_key('v2_last_remote_file_id'), result.id!);
+    }
   }
 
   /// After a passphrase change on another device, the backup header carries
@@ -421,7 +515,13 @@ class DriveService {
     BackupKeyMaterial material,
     BackupHeader header,
   ) async {
-    if (header.wrapRevision <= material.wrapRevision) return material;
+    // Equal revisions (two devices changed the passphrase at once) are
+    // settled the same way everywhere: the larger digest wins.
+    if (header.wrapRevision < material.wrapRevision) return material;
+    if (header.wrapRevision == material.wrapRevision &&
+        header.wrapDigest.compareTo(material.wrapDigest) <= 0) {
+      return material;
+    }
     final updated = material.withWrappedKeys(
       header.wrappedKeys,
       header.wrapRevision,
@@ -477,14 +577,55 @@ class DriveService {
   }
 
   Future<drive.File?> _findBackup(drive.DriveApi api) async {
+    final files = await _listBackups(api);
+    return files.isEmpty ? null : files.first;
+  }
+
+  /// Every v2 backup file, oldest first. All devices use the oldest.
+  Future<List<drive.File>> _listBackups(drive.DriveApi api) async {
     final list = await api.files.list(
       q: "name = '$backupFileName' and trashed = false",
       spaces: _appDataFolder,
       orderBy: 'createdTime',
       $fields: 'files(id,version,modifiedTime)',
     );
-    final files = list.files ?? const <drive.File>[];
-    return files.isEmpty ? null : files.first;
+    return list.files ?? const <drive.File>[];
+  }
+
+  /// Two devices that set up a backup at the same moment each create a file;
+  /// everyone then uses the oldest. A file this device created that its
+  /// current key can't decrypt only holds entries already merged from this
+  /// device, so it is deleted. Best effort.
+  Future<void> _removeOwnDuplicates(
+    drive.DriveApi api,
+    SharedPreferences prefs,
+    BackupKeyMaterial material,
+    String activeFileId,
+  ) async {
+    final created = prefs.getStringList(_key(createdFileIdsKey)) ?? const [];
+    if (created.length < 2 && created.contains(activeFileId)) return;
+    try {
+      final stillCreated = <String>[];
+      for (final file in await _listBackups(api)) {
+        final id = file.id!;
+        if (!created.contains(id)) continue;
+        if (id == activeFileId) {
+          stillCreated.add(id);
+          continue;
+        }
+        try {
+          BackupCodec.decode(material, await _download(api, id));
+          stillCreated.add(id);
+        } on BackupKeyMismatchException {
+          await api.files.delete(id);
+        } on CorruptBackupException {
+          await api.files.delete(id);
+        }
+      }
+      await prefs.setStringList(_key(createdFileIdsKey), stillCreated);
+    } catch (e) {
+      debugPrint('Duplicate backup cleanup deferred (${e.runtimeType}).');
+    }
   }
 
   Future<Uint8List> _download(drive.DriveApi api, String fileId) async {
@@ -551,31 +692,40 @@ class DriveService {
     DiaryEntryStore entryStore,
   ) async {
     try {
-      return await _readLegacyDatabase(bytes, entryStore);
+      return await (_readLegacyDatabase ?? _readLegacyDatabaseFile)(
+        bytes,
+        entryStore,
+      );
     } catch (_) {
       return null;
     }
   }
 
-  static Future<List<DiaryEntry>> _readLegacyDatabaseFile(
+  Future<List<DiaryEntry>> _readLegacyDatabaseFile(
     Uint8List bytes,
     DiaryEntryStore entryStore,
   ) async {
-    final tempPath = p.join(await sqflite.getDatabasesPath(), 'temp_import.db');
-    final tempFile = File(tempPath);
-    if (await tempFile.exists()) await tempFile.delete();
-    await tempFile.writeAsBytes(bytes, flush: true);
-    final tempStore = SqliteDiaryEntryStore(
-      databasePath: tempPath,
-      databaseFactory: entryStore is SqliteDiaryEntryStore
-          ? entryStore.databaseFactory
-          : null,
-    );
+    final tempDir =
+        await (_tempDatabaseDirectory?.call() ?? sqflite.getDatabasesPath());
+    final tempPath = p.join(tempDir, 'temp_import.db');
     try {
-      return await tempStore.loadEntries();
+      await File(tempPath).writeAsBytes(bytes, flush: true);
+      final tempStore = SqliteDiaryEntryStore(
+        databasePath: tempPath,
+        databaseFactory: entryStore is SqliteDiaryEntryStore
+            ? entryStore.databaseFactory
+            : null,
+      );
+      try {
+        return await tempStore.loadEntries();
+      } finally {
+        await tempStore.close();
+      }
     } finally {
-      await tempStore.close();
-      if (await tempFile.exists()) await tempFile.delete();
+      for (final suffix in ['', '-wal', '-shm', '-journal']) {
+        final file = File('$tempPath$suffix');
+        if (await file.exists()) await file.delete();
+      }
     }
   }
 
@@ -584,6 +734,7 @@ class DriveService {
   /// retried on the next sync; the merge is idempotent.
   Future<void> _cleanUpLegacy(
     drive.DriveApi api,
+    drive.DriveApi legacyApi,
     SharedPreferences prefs,
     BackupKeyMaterial material,
     String backupFileId,
@@ -613,7 +764,7 @@ class DriveService {
     for (final id in toDelete) {
       try {
         // Permanent: also drops the old plaintext revisions.
-        await api.files.delete(id);
+        await legacyApi.files.delete(id);
       } on drive.DetailedApiRequestError catch (e) {
         if (e.status == 404) continue;
         allDeleted = false;
@@ -631,55 +782,97 @@ class DriveService {
     await prefs.setBool(_key(legacyCleanupDoneKey), true);
   }
 
-  /// Deletes the v2 backup, any legacy backup files, the local sync state
-  /// and this device's cached backup key.
+  /// Deletes the v2 backup and any legacy backup files from Drive, then this
+  /// device's sync state and cached backup key.
   Future<void> deleteRemoteBackup() async {
-    final rawClient = await _getAuthenticatedClient(interactive: true);
-    final driveApi = drive.DriveApi(rawClient);
-    for (final (name, space) in [
-      (backupFileName, _appDataFolder),
-      (legacyBackupFileName, 'drive'),
-      (legacyDatabaseFileName, 'drive'),
+    final driveApi = drive.DriveApi(
+      await _authorizedClient(
+        interactive: true,
+        required: backupScopes,
+        request: legacyScopes,
+      ),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    final legacyApi = await _legacyApi();
+    if (legacyApi == null &&
+        !(prefs.getBool(_key(legacyCleanupDoneKey)) ?? false)) {
+      // Old backups may remain in My Drive; don't report them deleted.
+      throw const DriveAuthorizationRequiredException();
+    }
+    for (final (api, name, space) in [
+      (driveApi, backupFileName, _appDataFolder),
+      if (legacyApi != null) ...[
+        (legacyApi, legacyBackupFileName, 'drive'),
+        (legacyApi, legacyDatabaseFileName, 'drive'),
+      ],
     ]) {
-      final fileList = await driveApi.files.list(
+      final fileList = await api.files.list(
         q: "name = '$name' and trashed = false",
         spaces: space,
         $fields: 'files(id)',
       );
-      final files = fileList.files ?? const <drive.File>[];
-      for (final file in files) {
+      for (final file in fileList.files ?? const <drive.File>[]) {
         final id = file.id;
-        if (id != null) {
-          await driveApi.files.delete(id);
-        }
+        if (id != null) await api.files.delete(id);
       }
     }
+    await clearLocalBackupState();
+  }
 
+  /// Removes this device's backup key and sync state. Runs on every "Delete
+  /// all data", signed in or not; the cloud copy is untouched.
+  Future<void> clearLocalBackupState() async {
     final prefs = await SharedPreferences.getInstance();
-    for (final key in _syncStateKeys) {
+    for (final key in localSyncStateKeys) {
       await prefs.remove(_key(key));
     }
     await keyStore.delete();
   }
 
-  Future<http.Client> _getAuthenticatedClient({
+  /// A client for [required] scopes. Auto-sync ([interactive] false) never
+  /// prompts; a tap asks for [request] (a superset) and then checks that
+  /// [required] was granted, since granular consent lets the user untick
+  /// scopes.
+  Future<http.Client> _authorizedClient({
     required bool interactive,
+    required List<String> required,
+    List<String>? request,
   }) async {
-    if (_testClient != null) {
-      return _testClient;
-    }
+    if (_testClient != null) return _testClient;
     final currentUser = _currentUserProvider?.call();
     if (currentUser == null) throw Exception('User not authenticated');
 
     final authorization = currentUser.authorizationClient;
-    var auth = await authorization.authorizationForScopes(scopes);
-    if (auth == null) {
-      if (!interactive) throw const DriveAuthorizationRequiredException();
-      await authorization.authorizeScopes(scopes);
-      // Granular consent lets the user untick a scope, so check both again.
-      auth = await authorization.authorizationForScopes(scopes);
-      if (auth == null) throw const DriveAuthorizationRequiredException();
+    final wanted = request ?? required;
+    var auth = await authorization.authorizationForScopes(required);
+    final needsPrompt =
+        auth == null ||
+        (wanted.length > required.length &&
+            await authorization.authorizationForScopes(wanted) == null);
+    if (interactive && needsPrompt) {
+      try {
+        await authorization.authorizeScopes(wanted);
+      } catch (_) {
+        // Declining only the extra scope still leaves the backup usable.
+        if (auth == null) rethrow;
+      }
+      auth = await authorization.authorizationForScopes(required);
     }
-    return auth.authClient(scopes: scopes);
+    if (auth == null) throw const DriveAuthorizationRequiredException();
+    return _clientFactory(auth, required);
+  }
+
+  /// A Drive API with `drive.file` for the legacy files, or null when that
+  /// scope isn't granted (the legacy step is then skipped, not marked done).
+  Future<drive.DriveApi?> _legacyApi() async {
+    if (_testClient != null) return drive.DriveApi(_testClient);
+    final currentUser = _currentUserProvider?.call();
+    if (currentUser == null) return null;
+    final auth = await currentUser.authorizationClient.authorizationForScopes(
+      legacyScopes,
+    );
+    return auth == null
+        ? null
+        : drive.DriveApi(_clientFactory(auth, legacyScopes));
   }
 }

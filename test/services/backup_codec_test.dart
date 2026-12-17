@@ -247,6 +247,36 @@ void main() {
       expect(() => BackupCodec.decode(created.material, edited), corrupt());
     });
 
+    test('unlockAndVerify rejects a tampered recovery slot', () async {
+      // The passphrase slot still unwraps, but the header no longer matches
+      // the payload AAD, so nothing from this file may be stored.
+      final edited = editHeader(file, (h) {
+        final slot =
+            (h['wrapped_keys'] as List).firstWhere(
+                  (s) => (s as Map)['type'] == 'recovery',
+                )
+                as Map;
+        final ct = base64.decode(slot['ct'] as String)..[0] ^= 1;
+        slot['ct'] = base64.encode(ct);
+      });
+      await BackupCodec.unlockWithPassphrase(
+        BackupCodec.readHeader(edited),
+        passphrase,
+      );
+      await expectLater(
+        BackupCodec.unlockAndVerify(edited, passphrase),
+        throwsA(isA<CorruptBackupException>()),
+      );
+      final material = await BackupCodec.unlockAndVerify(file, passphrase);
+      expect(material.wrapDigest, created.material.wrapDigest);
+      final viaCode = await BackupCodec.unlockAndVerify(
+        file,
+        created.recoveryCode,
+        recoveryCode: true,
+      );
+      expect(viaCode.keyId, created.material.keyId);
+    });
+
     test('a flipped byte in any chunk', () {
       final start = BackupCodec.readHeader(file).payloadOffset;
       for (final offset in [start, start + chunk + 20, file.length - 1]) {
@@ -321,6 +351,22 @@ void main() {
         '0d640df58d78766c08c037a34a8b53c9'
         'd01ef0452d75b65eb52520e96b01e659',
       );
+    });
+
+    test('the bounds stay phone-sized and include the defaults', () {
+      expect(KdfParams.maxMemoryKib, 64 * 1024);
+      expect(KdfParams.maxIterations, 4);
+      expect(const KdfParams().withinBounds, isTrue);
+    });
+
+    test('a passphrase change changes the wrap digest', () async {
+      final changed = await BackupCodec.changePassphrase(
+        created.material,
+        'another long passphrase',
+        params: fastKdf,
+      );
+      expect(changed.wrapDigest, isNot(created.material.wrapDigest));
+      expect(changed.keyId, created.material.keyId);
     });
 
     test('the KDF refuses parameters outside the bounds', () {

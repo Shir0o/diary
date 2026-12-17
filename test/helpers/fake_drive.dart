@@ -63,13 +63,18 @@ class FakeDrive {
 
   late final http.Client client = MockClient(_handle);
 
-  FakeDriveFile add(String name, List<int> bytes, {String space = 'drive'}) {
+  FakeDriveFile add(
+    String name,
+    List<int> bytes, {
+    String space = 'drive',
+    DateTime? createdTime,
+  }) {
     final file = FakeDriveFile(
       id: 'file-${_nextId++}',
       name: name,
       space: space,
       bytes: Uint8List.fromList(bytes),
-      createdTime: _tick(),
+      createdTime: createdTime ?? _tick(),
     );
     files[file.id] = file;
     return file;

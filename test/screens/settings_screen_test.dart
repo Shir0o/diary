@@ -371,7 +371,11 @@ void main() {
     ).called(1);
     verify(() => mockThemeService.clearUserName()).called(1);
     expect(syncCompleted, isTrue);
-    expect(find.text('All data deleted.'), findsOneWidget);
+    // Signed out: the user is told the cloud copy is still there.
+    expect(
+      find.textContaining('Google Drive backup was not removed'),
+      findsOneWidget,
+    );
   });
 
   for (final failures in [2, 3]) {

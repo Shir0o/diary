@@ -5,11 +5,15 @@ import 'package:archive/archive.dart';
 import 'package:diary/data/diary_entry_store.dart';
 import 'package:diary/data/in_memory_diary_entry_store.dart';
 import 'package:diary/models/diary_entry.dart';
+import 'package:diary/services/backup_codec.dart';
 import 'package:diary/services/data_rights_service.dart';
 import 'package:diary/services/drive_service.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/fake_drive.dart';
 
 class MockDriveService extends Mock implements DriveService {}
 
@@ -18,6 +22,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
     tempDir = await Directory.systemTemp.createTemp('diary_export_test');
   });
 
@@ -230,6 +235,30 @@ void main() {
 
     expect(older.existsSync(), isFalse);
     expect(file.existsSync(), isTrue);
+  });
+
+  test('deleteAllData while signed out still removes the backup key', () async {
+    final key = await BackupCodec.createKey(
+      'correct horse battery',
+      params: const KdfParams(memoryKib: KdfParams.minMemoryKib, iterations: 1),
+    );
+    final keys = InMemoryBackupKeyStore(key.material);
+    SharedPreferences.setMockInitialValues({
+      for (final name in DriveService.localSyncStateKeys) name: 'x',
+    });
+    final service = DataRightsService(
+      exportDirectory: () async => tempDir,
+      backupKeyStore: keys,
+    );
+
+    // No Drive service: the user is signed out.
+    await service.deleteAllData(store: InMemoryDiaryEntryStore());
+
+    expect(keys.material, isNull);
+    final prefs = await SharedPreferences.getInstance();
+    for (final name in DriveService.localSyncStateKeys) {
+      expect(prefs.get(name), isNull, reason: name);
+    }
   });
 
   test('deleteAllData works without a Drive service', () async {

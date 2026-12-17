@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -1114,9 +1115,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                     'be undone.'
               : 'This permanently deletes all diary entries and attachments '
                     'on this device. This cannot be undone.\n\nYou are signed '
-                    'out, so your Google Drive backup is kept. If you sign in '
-                    'and sync again, everything in it comes back to this '
-                    'device.',
+                    'out, so your Google Drive backup is kept, but this '
+                    "device's copy of the backup key is deleted. To restore "
+                    'it, sign in and enter your backup passphrase or recovery '
+                    'code. To remove it, sign in and delete all data again.',
         ),
         actions: [
           TextButton(
@@ -1135,24 +1137,31 @@ class _SettingsScreenState extends State<SettingsScreen>
 
     setState(() => _isDeletingData = true);
     try {
-      final driveService = widget.authService.currentUser != null
-          ? widget.authService.driveService
-          : null;
+      final signedIn = widget.authService.currentUser != null;
       await _dataRightsService.deleteAllData(
         store: widget.entryStore,
-        driveService: driveService,
+        driveService: signedIn ? widget.authService.driveService : null,
       );
       await widget.themeService.clearUserName();
       if (mounted) {
         setState(() {
           _lastSyncAt = null;
+          _backupKeyReady = false;
+          _autoBackup = false;
+          _foreignLegacyKept = false;
         });
       }
       widget.onSyncCompleted?.call();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('All data deleted.'),
+        SnackBar(
+          content: Text(
+            signedIn
+                ? 'All data deleted.'
+                : 'All data on this device deleted. Your Google Drive backup '
+                      "was not removed because you're signed out. Sign in and "
+                      'delete again to remove it.',
+          ),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -1208,11 +1217,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<bool> _ensureBackupKey() async {
     try {
       if (await _keyStore.read() != null) return true;
-      final header = await _drive.fetchRemoteHeader();
+      final backup = await _drive.fetchRemoteBackup();
       if (!mounted) return false;
-      final ready = header == null
+      final ready = backup == null
           ? await _createBackupKey()
-          : await _unlockBackup(header);
+          : await _unlockBackup(backup);
       if (mounted) setState(() => _backupKeyReady = ready);
       return ready;
     } catch (error) {
@@ -1238,8 +1247,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     return true;
   }
 
-  Future<bool> _unlockBackup(BackupHeader header) async {
-    final result = await showUnlockBackupDialog(context, header);
+  Future<bool> _unlockBackup(Uint8List backup) async {
+    final result = await showUnlockBackupDialog(context, backup);
     if (result == null || !mounted) return false;
     if (result.replaceRequested) {
       await _confirmReplaceCloudBackup();
@@ -1288,8 +1297,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       return;
     }
     _showMessage(
-      'Passphrase changed. Your recovery code still works. The cloud backup '
-      'uses the new passphrase after the next sync.',
+      'Passphrase changed. Your recovery code still works. The backup key '
+      'itself is not replaced, so this does not lock out anyone who already '
+      'had your old passphrase and a copy of the backup.',
     );
     if (!_isSyncing) await _runSync();
   }
@@ -1302,10 +1312,12 @@ class _SettingsScreenState extends State<SettingsScreen>
         content: const Text(
           "Use this when your cloud backup can't be opened: you forgot the "
           'passphrase and the recovery code, or this phone lost its key. '
-          'The cloud backup is overwritten with the entries on this device, '
-          "and older backups this phone can't read are deleted once the new "
-          'one is checked. Entries only in the old backup are lost. This '
-          "can't be undone.",
+          "If this phone can't read the cloud backup, it is overwritten with "
+          'the entries on this device, and older backups this phone '
+          "can't read are deleted once the new one is checked. Entries only "
+          "in those backups are lost, and this can't be undone. If this "
+          'phone can read the cloud backup, it is merged instead and nothing '
+          'is lost.',
         ),
         actions: [
           TextButton(
@@ -1397,8 +1409,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
     if (unlockAndRetry && mounted) {
       try {
-        final header = await _drive.fetchRemoteHeader();
-        if (header == null || !mounted || !await _unlockBackup(header)) {
+        final backup = await _drive.fetchRemoteBackup();
+        if (backup == null || !mounted || !await _unlockBackup(backup)) {
           return;
         }
       } catch (error) {

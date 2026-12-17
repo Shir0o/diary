@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -125,7 +127,17 @@ class _RecoveryCodeDialog extends StatefulWidget {
 }
 
 class _RecoveryCodeDialogState extends State<_RecoveryCodeDialog> {
+  /// How long a copied recovery code may stay on the clipboard.
+  static const clipboardLifetime = Duration(seconds: 60);
+
   bool _saved = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.code));
+    // Flutter can't mark clipboard data as sensitive, so clear it after a
+    // minute if it still holds the code. The timer outlives the dialog.
+    Timer(clipboardLifetime, clearRecoveryCodeFromClipboard(widget.code));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -151,8 +163,7 @@ class _RecoveryCodeDialogState extends State<_RecoveryCodeDialog> {
               ),
             ),
             TextButton.icon(
-              onPressed: () =>
-                  Clipboard.setData(ClipboardData(text: widget.code)),
+              onPressed: _copy,
               icon: const Icon(Icons.copy, size: 18),
               label: const Text('Copy'),
             ),
@@ -196,23 +207,25 @@ class UnlockResult {
       replaceRequested = true;
 }
 
-/// Unlocks an existing cloud backup with its passphrase or recovery code.
-/// Returns null on cancel. A wrong secret writes nothing anywhere.
+/// Unlocks a downloaded cloud backup with its passphrase or recovery code.
+/// The whole file is decrypted before the key is returned, so tampered
+/// wrapped keys are never stored. Returns null on cancel. A wrong secret
+/// writes nothing anywhere.
 Future<UnlockResult?> showUnlockBackupDialog(
   BuildContext context,
-  BackupHeader header,
+  Uint8List backup,
 ) {
   return showDialog<UnlockResult>(
     context: context,
     barrierDismissible: false,
-    builder: (context) => _UnlockDialog(header: header),
+    builder: (context) => _UnlockDialog(backup: backup),
   );
 }
 
 class _UnlockDialog extends StatefulWidget {
-  final BackupHeader header;
+  final Uint8List backup;
 
-  const _UnlockDialog({required this.header});
+  const _UnlockDialog({required this.backup});
 
   @override
   State<_UnlockDialog> createState() => _UnlockDialogState();
@@ -236,12 +249,11 @@ class _UnlockDialogState extends State<_UnlockDialog> {
       _error = null;
     });
     try {
-      final material = _useRecoveryCode
-          ? await BackupCodec.unlockWithRecoveryCode(
-              widget.header,
-              _secret.text,
-            )
-          : await BackupCodec.unlockWithPassphrase(widget.header, _secret.text);
+      final material = await BackupCodec.unlockAndVerify(
+        widget.backup,
+        _secret.text,
+        recoveryCode: _useRecoveryCode,
+      );
       if (!mounted) return;
       Navigator.of(context).pop(
         UnlockResult.unlocked(material, usedRecoveryCode: _useRecoveryCode),
@@ -364,3 +376,13 @@ Future<T> runWithProgress<T>(
     navigator.pop();
   }
 }
+
+/// Returns a callback that clears the clipboard if it still holds [code].
+@visibleForTesting
+Future<void> Function() clearRecoveryCodeFromClipboard(String code) =>
+    () async {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (data?.text == code) {
+        await Clipboard.setData(const ClipboardData(text: ''));
+      }
+    };

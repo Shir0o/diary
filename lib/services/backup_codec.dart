@@ -57,9 +57,9 @@ class KdfParams {
   // Bounds a reader accepts. A header outside them is rejected, so a damaged
   // or hostile file can't make the app allocate gigabytes or spin for hours.
   static const int minMemoryKib = 8 * 1024;
-  static const int maxMemoryKib = 256 * 1024;
+  static const int maxMemoryKib = 64 * 1024;
   static const int minIterations = 1;
-  static const int maxIterations = 10;
+  static const int maxIterations = 4;
   static const int minParallelism = 1;
   static const int maxParallelism = 4;
 
@@ -176,6 +176,10 @@ class BackupKeyMaterial {
 
   String get keyId => base64.encode(BackupCodec.keyIdFor(dataKey));
 
+  /// Identifies this set of wrapped keys, so a passphrase change that has not
+  /// been uploaded yet counts as a local change.
+  String get wrapDigest => BackupCodec.wrapDigest(wrappedKeys, wrapRevision);
+
   BackupKeyMaterial withWrappedKeys(List<WrappedKey> keys, int revision) =>
       BackupKeyMaterial(
         dataKey: dataKey,
@@ -236,6 +240,8 @@ class BackupHeader {
     required this.aad,
     required this.payloadOffset,
   });
+
+  String get wrapDigest => BackupCodec.wrapDigest(wrappedKeys, wrapRevision);
 
   WrappedKey? slot(String type) {
     for (final key in wrappedKeys) {
@@ -322,7 +328,12 @@ class BackupCodec {
   }
 
   /// Re-wraps the same data key under [newPassphrase]. The recovery code
-  /// still works; the old passphrase no longer does once this is uploaded.
+  /// still works, and the old passphrase no longer opens backups uploaded
+  /// after the change.
+  ///
+  /// This does not rotate the data key: anyone who already unwrapped it with
+  /// the old passphrase (or kept an old copy of the backup plus that
+  /// passphrase) can still decrypt later backups.
   static Future<BackupKeyMaterial> changePassphrase(
     BackupKeyMaterial material,
     String newPassphrase, {
@@ -380,6 +391,40 @@ class BackupCodec {
       base64.decode(slot.kdf['salt'] as String),
     );
     return _unwrap(header, slot, kek);
+  }
+
+  /// Unlocks a downloaded backup with its passphrase (or, with
+  /// [recoveryCode], its recovery code), then decrypts the whole payload
+  /// before returning. The payload's AAD covers the header, so wrapped keys
+  /// that were tampered with are rejected here instead of being stored and
+  /// uploaded later. Throws [WrongPassphraseException] or
+  /// [CorruptBackupException].
+  static Future<BackupKeyMaterial> unlockAndVerify(
+    Uint8List bytes,
+    String secret, {
+    bool recoveryCode = false,
+  }) async {
+    final header = readHeader(bytes);
+    final material = recoveryCode
+        ? await unlockWithRecoveryCode(header, secret)
+        : await unlockWithPassphrase(header, secret);
+    decodeWithHeader(material, bytes);
+    return material;
+  }
+
+  /// SHA-256 (hex) over the wrapped keys and their revision.
+  static String wrapDigest(List<WrappedKey> keys, int revision) {
+    final digest = _sha256(
+      Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            'rev': revision,
+            'keys': [for (final key in keys) key.toJson()],
+          }),
+        ),
+      ),
+    );
+    return digest.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   }
 
   /// Encrypts [jsonl] into a complete v2 backup file.

@@ -45,6 +45,9 @@ Future<void> main() async {
 int _unlockFailures = 0;
 
 Future<void> _launch() async {
+  // Before any runApp, including the storage recovery screens.
+  final securityService = SecurityService();
+  await securityService.applyStoredSecureWindow();
   final keyService = EncryptionKeyService();
   final String encryptionKey;
   final SqliteDiaryEntryStore entryStore;
@@ -105,8 +108,6 @@ Future<void> _launch() async {
   await authService.initialize();
   await authService.silentSignInIfOptedIn();
 
-  final securityService = SecurityService();
-  await securityService.applyStoredSecureWindow();
   final themeService = ThemeService();
 
   runApp(
