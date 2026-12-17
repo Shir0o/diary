@@ -28,12 +28,15 @@ import 'services/drive_service.dart';
 import 'services/encryption_service.dart';
 import 'services/security_service.dart';
 import 'services/theme_service.dart';
+import 'widgets/privacy_cover.dart';
+import 'config/app_config.dart';
 import 'config/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
   await dotenv.load(fileName: '.env', isOptional: true);
+  await AppConfig.loadAppVersion();
   await _launch();
 }
 
@@ -136,7 +139,7 @@ Future<void> _resetStorageAndStartFresh(EncryptionKeyService keyService) async {
   await _launch();
 }
 
-class DiaryApp extends StatelessWidget {
+class DiaryApp extends StatefulWidget {
   final DiaryEntryStore? entryStore;
   final AuthService authService;
   final SecurityService securityService;
@@ -153,7 +156,66 @@ class DiaryApp extends StatelessWidget {
   });
 
   @override
+  State<DiaryApp> createState() => _DiaryAppState();
+}
+
+class _DiaryAppState extends State<DiaryApp> with WidgetsBindingObserver {
+  bool _lockEnabled = false;
+  bool _privacyCoverVisible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadLockEnabled();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _loadLockEnabled() async {
+    final enabled = await widget.securityService.isBiometricLockEnabled;
+    if (!mounted) return;
+    _lockEnabled = enabled;
+    if (!enabled && _privacyCoverVisible) {
+      setState(() {
+        _privacyCoverVisible = false;
+      });
+    }
+  }
+
+  void _onLockChanged(bool enabled) {
+    _lockEnabled = enabled;
+    if (!enabled && _privacyCoverVisible) {
+      setState(() {
+        _privacyCoverVisible = false;
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (_privacyCoverVisible) {
+        setState(() {
+          _privacyCoverVisible = false;
+        });
+      }
+      return;
+    }
+    if (_lockEnabled && !_privacyCoverVisible) {
+      setState(() {
+        _privacyCoverVisible = true;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final themeService = widget.themeService;
     return ListenableBuilder(
       listenable: themeService,
       builder: (context, _) {
@@ -178,17 +240,29 @@ class DiaryApp extends StatelessWidget {
           theme: AppTheme.buildTheme(Brightness.light, palette),
           darkTheme: AppTheme.buildTheme(Brightness.dark, palette),
           themeMode: mode,
+          builder: (context, child) {
+            if (!_privacyCoverVisible) {
+              return child ?? const SizedBox.shrink();
+            }
+            return Stack(
+              fit: StackFit.expand,
+              children: [?child, const PrivacyCover()],
+            );
+          },
           home: isOnboardingDone
               ? MainScreen(
                   entryStore:
-                      entryStore ??
-                      SqliteDiaryEntryStore(encryptionKey: encryptionKey),
-                  authService: authService,
-                  securityService: securityService,
-                  themeService: themeService,
+                      widget.entryStore ??
+                      SqliteDiaryEntryStore(
+                        encryptionKey: widget.encryptionKey,
+                      ),
+                  authService: widget.authService,
+                  securityService: widget.securityService,
+                  themeService: widget.themeService,
+                  onLockChanged: _onLockChanged,
                 )
               : OnboardingScreen(
-                  themeService: themeService,
+                  themeService: widget.themeService,
                   onCompleted: () {},
                 ),
         );
@@ -203,6 +277,7 @@ class MainScreen extends StatefulWidget {
   final SecurityService securityService;
   final ThemeService themeService;
   final bool seedDemoData;
+  final ValueChanged<bool>? onLockChanged;
 
   const MainScreen({
     super.key,
@@ -211,6 +286,7 @@ class MainScreen extends StatefulWidget {
     required this.securityService,
     required this.themeService,
     this.seedDemoData = false,
+    this.onLockChanged,
   });
 
   @override
@@ -836,6 +912,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         themeService: widget.themeService,
         entryStore: widget.entryStore,
         onSyncCompleted: _loadEntries,
+        onLockChanged: widget.onLockChanged,
         onNavigateToScreen: (screen) {
           setState(() {
             _currentScreen = screen == 'archive'

@@ -1,6 +1,6 @@
 # Diary Privacy Policy and Notice at Collection
 
-**Last updated:** December 16, 2026
+**Last updated:** December 17, 2026
 
 Diary is a personal journaling app that keeps your entries on your device by
 default. This policy explains what data the app handles, why, how long it is
@@ -21,6 +21,9 @@ kept, and the choices available to you.
 - App settings such as theme, display name, biometric-lock preference, trash
   retention period, and sync preferences.
 
+On first launch, before asking for your display name, the app shows a
+Notice at Collection summarizing these categories and purposes.
+
 **Purposes**
 
 - Store and display your diary entries locally.
@@ -34,9 +37,9 @@ kept, and the choices available to you.
 
 Entries remain on your device until you delete them, empty Trash, or
 auto-delete removes trashed entries after the retention period you select
-(7, 30, or 90 days). Cloud backups remain in the hidden app-data folder of your
-Google Drive until you delete all data in Settings, replace the cloud backup,
-or disconnect Diary from your Google account (Drive settings → Manage apps),
+(7, 30, or 90 days). Cloud backups remain in the hidden app-data folder of
+your Google Drive until you delete all data in Settings while signed in, or
+disconnect Diary from your Google account (Drive settings → Manage apps),
 which removes its hidden app data.
 
 **How to exercise your rights**
@@ -51,24 +54,29 @@ advertising or analytics trackers.
 
 - All diary entries (including archived and trashed entries) and their
   metadata, stored in a local SQLite database.
-- Photo attachments you add, copied into the app's local documents directory.
-- App settings in local preferences.
+- Photo attachments you add, copied into the app's local documents directory
+  as ordinary image files.
+- App settings (including your display name and sync preferences) in local
+  preferences.
 - A random 256-bit encryption key stored in platform secure storage
-  (Android Keystore / iOS Keychain), protected by your device lock and the
-  app's optional biometric lock.
+  (Android Keystore / iOS Keychain), protected by your device lock.
 - If you turn on Drive backup: a separate random 256-bit backup key, kept in
   platform secure storage, plus that key in wrapped (encrypted) form.
 
-On supported mobile platforms the local SQLite database is encrypted at rest
-with SQLCipher using the device key. That key never leaves the device.
-
-While the biometric lock is on, Android hides Diary's screen from the recent
-apps view and blocks screenshots, screen recording and casting.
+On Android, iOS, and macOS the local SQLite database is encrypted at rest
+with SQLCipher using that key. On Linux, Windows, and web the local SQLite
+database is stored unencrypted. Photo attachments are not encrypted on any
+platform. The database key never leaves the device. The optional biometric
+lock gates the app's UI; it does not separately
+encrypt the database or key, which remain protected by your device lock and
+the operating system's secure storage. While the lock is on, Android also
+blocks screenshots, screen recording and casting of the app.
 
 ## Encrypted Drive backup
 
-- **Opt-in:** the backup starts only after you sign in, turn on Auto-sync and
-  set a backup passphrase of at least 12 characters.
+- **Opt-in:** the backup starts only after you sign in and set a backup
+  passphrase of at least 12 characters. Turning on Auto-sync or tapping Sync
+  now in Settings starts this setup.
 - **Encryption:** entries are compressed and encrypted on your device with
   AES-256-GCM under the random backup key. That key is stored in the backup
   only in wrapped form: once with a key derived from your passphrase
@@ -79,15 +87,25 @@ apps view and blocks screenshots, screen recording and casting.
 - **Restoring on a new phone** needs your passphrase or your recovery code. If
   you forget both and lose every device that holds the backup key, nobody can
   recover the backup.
-- **Where it lives:** one file, `diary-backup.v2.bin`, in the hidden
-  app-data folder of your Google Drive. Other apps and the Drive file list do
-  not show it.
+- **Changing the passphrase** re-wraps the same backup key; it does not
+  replace it. Someone who already learned your old passphrase or the backup
+  key, and kept a copy of the backup, can still read that copy and later
+  backups. Your recovery code keeps working after a change.
+- **Where it lives:** in the hidden app-data folder of your Google Drive
+  (`drive.appdata` access). Other apps and the Drive file list do not show it.
 - **Older backups:** Diary 0.5.0 and earlier kept `diary.jsonl` or
-  `diary_backup.db` in visible My Drive. After the encrypted backup is
-  uploaded and checked, Diary merges and permanently deletes those files,
-  including their old revisions. A `diary.jsonl` encrypted by another phone
-  on 0.5.0 can't be read by this phone, so it is left in place until you
-  choose Replace cloud backup or Delete all data.
+  `diary_backup.db` in visible My Drive. The app uses `drive.file` access only
+  to read and remove them: after the encrypted backup is uploaded and checked,
+  Diary merges and permanently deletes those files, including their old
+  revisions. A `diary.jsonl` encrypted by another phone on 0.5.0 can't be read
+  by this phone, so it is left in place until you choose Replace cloud backup
+  or Delete all data while signed in.
+- **Replace cloud backup** (Settings → Cloud sync) is for a cloud backup this
+  phone can't open: you forgot the passphrase and the recovery code, or this
+  phone lost its key. It overwrites that backup with the entries on this
+  phone, then deletes older backups this phone can't read. If this phone can
+  read the cloud backup, it is merged instead and nothing is lost. A backup
+  made by a newer version of Diary is never replaced.
 
 ## Processing that can leave your device
 
@@ -95,36 +113,49 @@ apps view and blocks screenshots, screen recording and casting.
   your current location or search for an address, the app sends the relevant
   coordinates or search text to OpenStreetMap's Nominatim service at
   `https://nominatim.openstreetmap.org`. The developer does not operate a
-  server for this request and does not receive the response.
+  server for this request and does not receive the response. If the lookup
+  fails, the app leaves the location blank instead of storing raw
+  coordinates.
 - **Speech-to-text (optional):** Dictation uses your device operating
   system's speech-recognition service through the `speech_to_text` plugin.
   Processing behavior depends on your platform and device speech settings;
   the developer does not store dictation audio.
-- **Google Sign-In and Google Drive sync (optional):** You can choose to sign
-  in and enable auto-sync. Silent sign-in at launch is skipped unless you have
-  opted into cloud sync. The app requests Google Drive `drive.appdata` access
-  for its hidden app-data folder, and `drive.file` access, used only to read
-  and remove the backup files older versions created in visible My Drive. It
-  cannot see your other Drive files. Backups are encrypted with your
-  passphrase before upload. You can sign out at any time in Settings.
+- **Google Sign-In and Google Drive backup (optional):** You can choose to
+  sign in and enable auto-sync. Silent sign-in at launch is skipped unless you
+  have opted into cloud sync. The app requests Google Drive `drive.appdata`
+  access for its hidden app-data folder and, while older backups remain,
+  `drive.file` access to read and remove the files older versions created in
+  visible My Drive. It cannot see your other Drive files. Backups are
+  encrypted with your passphrase before upload (see "Encrypted Drive backup").
+  You can sign out at any time in Settings.
 
 The developer has no backend server and does not receive your diary entries,
 attachments, or location requests.
 
 ## Data export and deletion
 
-- **Export:** Settings → Privacy & data → Export data writes a zip containing
-  `diary_export.jsonl` (all entries, including archived and trashed) and your
-  local photo attachments, then opens the system share sheet so you can save
-  or send it.
+- **Export:** Settings → Privacy & data → Export data writes a plaintext zip
+  containing `diary_export.jsonl` (all entries, including archived and
+  trashed) and your local photo attachments, then opens the system share
+  sheet so you can save or send it. The app deletes the temporary zip after
+  the share sheet closes.
 - **Delete all data:** Settings → Privacy & data → Delete all data
-  permanently deletes all local entries and copied attachment files. If you
-  are signed in, it also deletes the encrypted backup from your Drive's hidden
-  app-data folder, any older `diary.jsonl` and `diary_backup.db` backup files
-  from My Drive, and this device's copy of the backup key.
-- **Replace cloud backup:** Settings → Cloud sync → Replace cloud backup with
-  this device overwrites a cloud backup this device can't open with the
-  entries on this device, then deletes older backups it can't read.
+  permanently deletes all local entries, their copied attachment files, any
+  other files in the app's attachment directory, your display name, and
+  local sync preferences, and this device's copy of the backup key. If you
+  are signed in, it also deletes the encrypted backup from your Drive's
+  hidden app-data folder and any older `diary.jsonl` and `diary_backup.db`
+  files from My Drive. If you are signed out, the cloud backup is not
+  removed: the app warns before deleting and tells you afterwards. Sign in
+  and run Delete all data again to remove it.
+
+## Do Not Track and Global Privacy Control
+
+Diary does not track you across websites, does not use cookies or
+third-party advertising or analytics trackers, and does not sell personal
+information. Because the app collects no cross-site browsing data, browser
+Do Not Track and Global Privacy Control signals require no additional action:
+no cross-site tracking occurs.
 
 ## Children's privacy
 

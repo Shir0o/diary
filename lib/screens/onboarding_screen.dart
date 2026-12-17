@@ -105,6 +105,44 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ),
                 const SizedBox(height: 32),
 
+                // Notice at Collection shown before any personal data is entered.
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: AppTheme.getHairlineColor(brightness),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'NOTICE AT COLLECTION',
+                        style: safeGoogleFont(
+                          'Space Mono',
+                          color: AppTheme.getFaintColor(brightness),
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Diary stores the name you enter, your entries, and any photos you add locally on this device. Optional location lookup, dictation, and Google Drive sync send data to OpenStreetMap, your device speech service, or your own Google Drive only when you choose them. You can export or delete all data, and read the full Privacy Policy, in Settings.',
+                        style: safeGoogleFont(
+                          'Quicksand',
+                          color: bodyColor,
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+
                 // Name Input Section
                 Container(
                   padding: const EdgeInsets.all(20),

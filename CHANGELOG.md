@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.7.1](https://github.com/Shir0o/diary/compare/v0.7.0...v0.7.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* read app version from platform metadata ([#126](https://github.com/Shir0o/diary/issues/126)) ([51588fe](https://github.com/Shir0o/diary/commit/51588fe8f15c5bf1188bac94d27a788fcc8dc036))
+
+## [0.7.0](https://github.com/Shir0o/diary/compare/v0.6.0...v0.7.0) (2026-12-17)
+
+
+### Features
+
+* **privacy:** close encryption, deletion, Drive cleanup, and notice gaps (closes [#119](https://github.com/Shir0o/diary/issues/119)) ([#124](https://github.com/Shir0o/diary/issues/124)) ([7f700b7](https://github.com/Shir0o/diary/commit/7f700b7ecea500ac17fcebee343c5b4a892df726))
+
+## [0.6.0](https://github.com/Shir0o/diary/compare/v0.5.1...v0.6.0) (2026-12-16)
+
+
+### Features
+
+* **privacy:** hide diary content in the app switcher (closes [#121](https://github.com/Shir0o/diary/issues/121)) ([#122](https://github.com/Shir0o/diary/issues/122)) ([d240f95](https://github.com/Shir0o/diary/commit/d240f95143ebc7e9e4020fb78aa91bf1a96d281d))
+
 ## [0.5.1](https://github.com/Shir0o/diary/compare/v0.5.0...v0.5.1) (2026-12-16)
 
 

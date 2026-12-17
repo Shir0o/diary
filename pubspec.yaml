@@ -1,7 +1,7 @@
 name: diary
 description: A personal diary app for writing, reviewing, and reflecting on entries.
 publish_to: none
-version: 0.5.1
+version: 0.7.1
 environment:
   sdk: ^3.11.5
 dependencies:
@@ -29,6 +29,7 @@ dependencies:
   path_provider: ^2.1.6
   pointycastle: ^3.9.1
   speech_to_text: ^7.5.0
+  package_info_plus: ^10.2.2
 dev_dependencies:
   flutter_test:
     sdk: flutter

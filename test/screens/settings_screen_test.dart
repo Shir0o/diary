@@ -90,6 +90,7 @@ void main() {
     ).thenAnswer((_) async => {});
 
     when(() => mockThemeService.themeMode).thenReturn(ThemeMode.system);
+    when(() => mockThemeService.clearUserName()).thenAnswer((_) async {});
     when(() => mockThemeService.setThemeMode(any())).thenAnswer((_) async {});
     when(() => mockThemeService.addListener(any())).thenReturn(null);
     when(() => mockThemeService.removeListener(any())).thenReturn(null);
@@ -100,7 +101,10 @@ void main() {
     authenticationEventsController.close();
   });
 
-  Widget createWidgetUnderTest({ValueChanged<String>? onNavigateToScreen}) {
+  Widget createWidgetUnderTest({
+    ValueChanged<String>? onNavigateToScreen,
+    ValueChanged<bool>? onLockChanged,
+  }) {
     return MaterialApp(
       home: SettingsScreen(
         onBackPressed: () {},
@@ -110,6 +114,7 @@ void main() {
         entryStore: mockEntryStore,
         dataRightsService: mockDataRightsService,
         onNavigateToScreen: onNavigateToScreen,
+        onLockChanged: onLockChanged,
       ),
     );
   }
@@ -364,6 +369,7 @@ void main() {
         driveService: null,
       ),
     ).called(1);
+    verify(() => mockThemeService.clearUserName()).called(1);
     expect(syncCompleted, isTrue);
     expect(find.text('All data deleted.'), findsOneWidget);
   });
@@ -399,4 +405,21 @@ void main() {
       );
     });
   }
+
+  testWidgets('toggling the biometric lock reports the new state', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final changes = <bool>[];
+    await tester.pumpWidget(createWidgetUnderTest(onLockChanged: changes.add));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(Switch).at(0));
+    await tester.pumpAndSettle();
+
+    expect(changes, [true]);
+  });
 }

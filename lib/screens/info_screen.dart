@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/app_config.dart';
 import '../helpers/font_helper.dart';
 import '../widgets/skeleton_loader.dart';
 
@@ -42,12 +43,12 @@ class InfoScreen extends StatelessWidget {
         InfoSection(
           title: 'Backup and privacy',
           body:
-              'All diary entries are stored locally on this device in an encrypted SQLite database on supported mobile platforms. The developers have no server backend and zero access to your database or files. Cloud backup controls and Google Drive sync options can be managed in Settings, including the full Privacy Policy and data export/deletion tools.',
+              'Diary stores entries in a local SQLite database. On Android, iOS, and macOS that database is encrypted at rest with SQLCipher; on Linux, Windows, and web it is stored unencrypted. Photo attachments and exported ZIP archives are plaintext files in app storage and are not encrypted. The developers have no server backend and no access to your database or files. Optional location lookup, dictation, and Google Drive sync contact those services only when you choose them. Full Privacy Policy and data export/deletion tools are in Settings.',
         ),
         InfoSection(
           title: 'Security and biometrics',
           body:
-              'To prevent unauthorized access, you can enable Biometric Lock in Settings. Authentication is handled entirely on-device by your operating system\'s secure biometric API (Face ID, Touch ID, or fingerprint lock), ensuring your data remains private and local.',
+              'The biometric lock is an optional app-level gate on the app UI using your operating system\'s biometric API. It does not encrypt the database or protect the encryption key: on Android, iOS, and macOS the key is kept in platform secure storage and protected by your device lock, while Linux, Windows, and web use an unencrypted database and attachments are never encrypted.',
         ),
       ],
     );
@@ -62,20 +63,21 @@ class InfoScreen extends StatelessWidget {
       icon: Icons.info_outline,
       onBackPressed: onBackPressed,
       isLoading: isLoading,
-      sections: const [
-        InfoSection(
+      sections: [
+        const InfoSection(
           title: 'Diary',
           body:
               'A private journal for writing, reviewing, and reflecting on personal entries.',
         ),
-        InfoSection(title: 'Version', body: '0.1.0'),
-        InfoSection(
+        InfoSection(title: 'Version', body: AppConfig.appVersion),
+        const InfoSection(
           title: 'Privacy Declaration',
           body:
               'We believe your thoughts should remain yours. The Diary app is built on privacy-first principles:\n\n'
               '• No tracking, analytics, or external ads.\n'
-              '• Full offline functionality: no account is required and no remote servers are used.\n'
-              '• Google Drive synchronization is entirely optional, secure, and direct—meaning data is transferred directly between your device and your personal Google Drive app directory.\n'
+              '• No account is required and the developer operates no backend server. Optional location lookup (OpenStreetMap Nominatim), device speech recognition, and Google Drive sync contact those services only when you choose them.\n'
+              '• Google Drive synchronization is optional and direct—data is transferred between your device and your personal Google Drive app directory, with backup payloads encrypted with AES-256-GCM before upload.\n'
+              '• The local SQLite database is encrypted at rest with SQLCipher on Android, iOS, and macOS; Linux, Windows, and web store an unencrypted database. Photo attachments and exported ZIPs are plaintext. The optional biometric lock gates the app UI and does not separately protect the encryption key.\n'
               '• The full Privacy Policy and Notice at Collection are available in Settings → Privacy Policy.',
         ),
       ],
@@ -95,24 +97,24 @@ class InfoScreen extends StatelessWidget {
         InfoSection(
           title: 'Privacy Policy & Notice at Collection',
           body:
-              'Last updated: December 16, 2026. This policy explains what Diary handles, why, how long it is kept, and the choices available to you. We do not sell personal information and do not use third-party advertising or analytics trackers.',
+              'Last updated: December 17, 2026. This policy explains what Diary handles, why, how long it is kept, and the choices available to you. We do not sell personal information and do not use third-party advertising or analytics trackers. Diary also does not track you across websites, so browser Do Not Track and Global Privacy Control signals require no additional action; no cross-site tracking occurs.',
         ),
         InfoSection(
           title: 'Data stored on your device',
           body:
-              'Diary stores your entry text, dates, moods, tags, location labels, and photo attachments in a local SQLite database and local documents directory. On supported mobile platforms the database is encrypted at rest with SQLCipher using a random 256-bit key kept in platform secure storage (Android Keystore / iOS Keychain), protected by your device lock and the app\'s optional biometric lock. App settings are stored in local preferences.',
+              'Diary stores your entry text, dates, moods, tags, location labels, and photo attachments in a local SQLite database and local documents directory. On Android, iOS, and macOS the database is encrypted at rest with SQLCipher using a random 256-bit key kept in platform secure storage (Android Keystore / iOS Keychain), protected by your device lock. On Linux, Windows, and web the database is stored unencrypted. Photo attachments are stored as ordinary image files and are not encrypted. The optional biometric lock gates the app UI; it does not separately encrypt the database or key. App settings are stored in local preferences.',
         ),
         InfoSection(
           title: 'Requests that can leave your device',
           body:
-              '• Address and reverse geocoding (optional): when you request a location name or search for an address, the app sends the relevant coordinates or search text to OpenStreetMap\'s Nominatim service at nominatim.openstreetmap.org. The developer does not operate that service or receive the response.\n'
+              '• Address and reverse geocoding (optional): when you request a location name or search for an address, the app sends the relevant coordinates or search text to OpenStreetMap\'s Nominatim service at nominatim.openstreetmap.org. The developer does not operate that service or receive the response. Raw coordinates are not stored when the lookup fails.\n'
               '• Speech-to-text (optional): dictation uses your device operating system\'s speech-recognition service. The developer does not store dictation audio.\n'
-              '• Google Sign-In and Drive backup (optional): silent sign-in at launch is skipped unless you opt into cloud sync. The backup starts only after you set a backup passphrase (at least 12 characters). It is encrypted on your device with AES-256-GCM under a random backup key; that key is protected by your passphrase (Argon2id) and by a one-time recovery code. Neither the passphrase nor the recovery code is stored or sent anywhere; the backup key is kept in platform secure storage on devices you set up. The encrypted backup is kept in the hidden app-data folder of your Google Drive (drive.appdata access), which other apps and the Drive file list do not show. The app also requests drive.file access, used only to read and then remove backups that older versions kept in visible My Drive. If you forget your passphrase and lose your recovery code and every device, nobody, including the developer, can recover the backup. This policy applies only if you enable sync.',
+              '• Google Sign-In and Drive backup (optional): silent sign-in at launch is skipped unless you opt into cloud sync. The backup starts only after you set a backup passphrase (at least 12 characters). It is encrypted on your device with AES-256-GCM under a random backup key; that key is protected by your passphrase (Argon2id) and by a one-time recovery code. Neither the passphrase nor the recovery code is stored or sent anywhere; the backup key is kept in platform secure storage on devices you set up. The encrypted backup is kept in the hidden app-data folder of your Google Drive (drive.appdata access), which other apps and the Drive file list do not show. While older backups remain in visible My Drive, the app also requests drive.file access, used only to read and then remove them. Changing the passphrase re-wraps the same backup key; it does not lock out someone who already had the old passphrase and a copy of the backup. If you forget your passphrase and lose your recovery code and every device, nobody, including the developer, can recover the backup. This policy applies only if you enable sync.',
         ),
         InfoSection(
           title: 'Retention and your rights',
           body:
-              'Entries stay on your device until you delete them, empty Trash, or auto-delete removes trashed entries after the retention period you choose (7, 30, or 90 days). Cloud backups stay in your Google Drive\'s hidden app-data folder until you delete all data in Settings, replace the cloud backup, or disconnect Diary from your Google account (Drive settings → Manage apps), which removes its hidden app data. You can export all entries (including archived and trashed) with photo attachments and delete all local and Google Drive data from Settings → Privacy & data. For other requests or questions, open an issue at https://github.com/Shir0o/diary/issues (see SECURITY.md for sensitive reports).',
+              'Entries stay on your device until you delete them, empty Trash, or auto-delete removes trashed entries after the retention period you choose (7, 30, or 90 days). Permanently deleted entries and their local photos are removed from the device. Cloud backups stay in your Google Drive\'s hidden app-data folder until you delete all data in Settings while signed in, or disconnect Diary from your Google account (Drive settings → Manage apps), which removes its hidden app data. You can export all entries (including archived and trashed) and photo attachments as a plaintext ZIP that the app deletes after the share sheet closes, and delete all data—entries, photos, display name, local sync preferences and this device\'s backup key, plus your Google Drive backup when signed in—from Settings → Privacy & data. For other requests or questions, open an issue at https://github.com/Shir0o/diary/issues (see SECURITY.md for sensitive reports).',
         ),
       ],
     );

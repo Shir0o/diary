@@ -76,7 +76,7 @@ void main() {
       expect(result, 'Space Needle, Seattle');
     });
 
-    test('falls back to coordinates string on HTTP error', () async {
+    test('omits the location on HTTP error', () async {
       when(
         () => mockHttpClient.getUrl(any()),
       ).thenAnswer((_) async => mockRequest);
@@ -84,17 +84,17 @@ void main() {
 
       final result = await locationService.reverseGeocode(47.6062, -122.3321);
 
-      expect(result, '47.6062, -122.3321');
+      expect(result, isNull);
     });
 
-    test('falls back to coordinates string on exception', () async {
+    test('omits the location on exception', () async {
       when(
         () => mockHttpClient.getUrl(any()),
       ).thenThrow(const SocketException('No Internet'));
 
       final result = await locationService.reverseGeocode(47.6062, -122.3321);
 
-      expect(result, '47.6062, -122.3321');
+      expect(result, isNull);
     });
   });
 

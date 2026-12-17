@@ -9,6 +9,7 @@ import 'package:diary/services/data_rights_service.dart';
 import 'package:diary/services/drive_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class MockDriveService extends Mock implements DriveService {}
 
@@ -16,6 +17,7 @@ void main() {
   late Directory tempDir;
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({});
     tempDir = await Directory.systemTemp.createTemp('diary_export_test');
   });
 
@@ -51,18 +53,21 @@ void main() {
       );
 
       final file = await service.exportEntries(store);
-      await service.shareFile(file);
-
+      final bytes = await file.readAsBytes();
       expect(file.existsSync(), isTrue);
-      expect(shared, file);
       expect(file.path, endsWith('.zip'));
-      final archive = ZipDecoder().decodeBytes(await file.readAsBytes());
+      final archive = ZipDecoder().decodeBytes(bytes);
       final exportEntry = archive.find('diary_export.jsonl');
       expect(exportEntry, isNotNull);
       final exported = DiaryEntryStore.fromJSONL(
         utf8.decode(exportEntry!.content as List<int>),
       );
       expect(exported.map((e) => e.id), containsAll(['active', 'trashed']));
+
+      await service.shareFile(file);
+
+      expect(shared, file);
+      expect(file.existsSync(), isFalse);
     },
   );
 
@@ -146,6 +151,72 @@ void main() {
       );
       expect(await store.loadEntries(), hasLength(1));
       expect(image.existsSync(), isTrue);
+    },
+  );
+
+  test(
+    'deleteAllData clears preferences and attachment directory files',
+    () async {
+      final orphan = File('${tempDir.path}/entry_images/orphan.jpg');
+      await orphan.create(recursive: true);
+      await orphan.writeAsBytes([1, 2, 3]);
+      SharedPreferences.setMockInitialValues({
+        'user_name': 'Sam',
+        'auto_sync': true,
+        'last_sync_at': '2026-05-01T09:00:00.000Z',
+        'last_synced_at': '2026-05-01T09:00:00.000Z',
+        'last_remote_etag': 'etag',
+        'last_remote_version': '1',
+        'last_remote_count': 1,
+        'backup_encryption_verified': true,
+      });
+      final store = InMemoryDiaryEntryStore([
+        DiaryEntry(
+          id: 'entry-1',
+          date: DateTime(2026, 5, 1, 9),
+          title: 'Entry',
+          content: 'Content',
+          mood: '😊',
+        ),
+      ]);
+      final service = DataRightsService(
+        exportDirectory: () async => tempDir,
+        attachmentsDirectory: () async =>
+            Directory('${tempDir.path}/entry_images'),
+      );
+
+      await service.deleteAllData(store: store);
+
+      expect(orphan.existsSync(), isFalse);
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in [
+        'user_name',
+        'auto_sync',
+        'last_sync_at',
+        'last_synced_at',
+        'last_remote_etag',
+        'last_remote_version',
+        'last_remote_count',
+        'backup_encryption_verified',
+      ]) {
+        expect(prefs.get(key), isNull, reason: key);
+      }
+    },
+  );
+
+  test(
+    'shareFile deletes the plaintext export even when sharing fails',
+    () async {
+      final file = File('${tempDir.path}/diary_export_test.zip');
+      await file.writeAsBytes([1, 2, 3]);
+      final service = DataRightsService(
+        exportDirectory: () async => tempDir,
+        shareFile: (file) async => throw Exception('share failed'),
+      );
+
+      await expectLater(service.shareFile(file), throwsException);
+
+      expect(file.existsSync(), isFalse);
     },
   );
 

@@ -9,6 +9,7 @@ import 'package:diary/screens/settings_screen.dart';
 import 'package:diary/services/auth_service.dart';
 import 'package:diary/services/security_service.dart';
 import 'package:diary/services/theme_service.dart';
+import 'package:diary/widgets/privacy_cover.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -273,5 +274,39 @@ void main() {
 
     // Verify back on Timeline
     expect(find.text('Diary'), findsOneWidget);
+  });
+
+  testWidgets('shows a privacy cover while inactive when the lock is on', (
+    tester,
+  ) async {
+    when(
+      () => mockSecurityService.isBiometricLockEnabled,
+    ).thenAnswer((_) async => true);
+    when(
+      () => mockSecurityService.authenticate(),
+    ).thenAnswer((_) async => true);
+
+    await tester.pumpWidget(createApp());
+    await tester.pumpAndSettle();
+    expect(find.byType(PrivacyCover), findsNothing);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(find.byType(PrivacyCover), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byType(PrivacyCover), findsNothing);
+  });
+
+  testWidgets('does not show a privacy cover when the lock is off', (
+    tester,
+  ) async {
+    await tester.pumpWidget(createApp());
+    await tester.pumpAndSettle();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(find.byType(PrivacyCover), findsNothing);
   });
 }

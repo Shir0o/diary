@@ -12,6 +12,7 @@ import '../helpers/page_transitions.dart';
 import '../models/diary_entry.dart';
 import '../config/app_theme.dart';
 import '../config/app_strings.dart';
+import '../services/attachment_cleanup.dart';
 import '../services/location_service.dart';
 import '../services/speech_service.dart';
 import '../widgets/location_selection_sheet.dart';
@@ -68,6 +69,8 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
   late String _mood;
   late List<String> _tags;
   late List<String> _imageUrls;
+  late final Set<String> _originalImageUrls;
+  final Set<String> _addedImagePaths = {};
   late final LocationService _locationService;
   late final SpeechService _speechService;
   bool _isSavingOrDiscarding = false;
@@ -95,6 +98,7 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
     _mood = widget.entry?.mood ?? _defaultMood;
     _tags = List.from(widget.entry?.tags ?? []);
     _imageUrls = List.from(widget.entry?.imageUrls ?? []);
+    _originalImageUrls = _imageUrls.toSet();
 
     _titleController.addListener(_onFieldChanged);
     _controller.addListener(_onFieldChanged);
@@ -147,6 +151,8 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
         if (didPop) return;
         final shouldDiscard = await _showUnsavedChangesDialog();
         if (shouldDiscard && context.mounted) {
+          await deleteLocalImageFiles(_addedImagePaths);
+          if (!context.mounted) return;
           setState(() {
             _isSavingOrDiscarding = true;
           });
@@ -237,11 +243,20 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                       label: 'Save',
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () {
+                        onTap: () async {
+                          final entry = _buildEntry();
+                          final keptImages = entry.imageUrls.toSet();
+                          await deleteLocalImageFiles(
+                            [
+                              ..._addedImagePaths,
+                              ..._originalImageUrls,
+                            ].where((path) => !keptImages.contains(path)),
+                          );
+                          if (!mounted) return;
                           setState(() {
                             _isSavingOrDiscarding = true;
                           });
-                          Navigator.of(context).pop(_buildEntry());
+                          Navigator.of(context).pop(entry);
                         },
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(
@@ -1208,6 +1223,7 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
           '${DateTime.now().millisecondsSinceEpoch}_${p.basename(pickedFile.path)}';
       final localPath = p.join(imagesDir.path, fileName);
       await File(pickedFile.path).copy(localPath);
+      _addedImagePaths.add(localPath);
 
       if (mounted) {
         setState(() {
