@@ -1,8 +1,23 @@
 import 'package:diary/config/app_config.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 void main() {
+  test('reads the app version from platform package metadata', () async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Diary',
+      packageName: 'com.example.diary',
+      version: '9.9.9',
+      buildNumber: '42',
+      buildSignature: '',
+    );
+
+    await AppConfig.loadAppVersion();
+
+    expect(AppConfig.appVersion, '9.9.9');
+  });
+
   test('reads Google client IDs from dotenv', () {
     dotenv.loadFromString(
       envString: '''
