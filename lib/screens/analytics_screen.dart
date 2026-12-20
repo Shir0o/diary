@@ -262,23 +262,25 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   Widget _buildRangeSelector(Brightness brightness, String palette) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: AnalyticsRange.values.map((range) {
-          final isSelected = _selectedRange == range;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: GestureDetector(
-              onTap: () {
-                setState(() {
-                  _selectedRange = range;
-                });
-              },
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: AnalyticsRange.values.map((range) {
+        final isSelected = _selectedRange == range;
+        return Semantics(
+          button: true,
+          selected: isSelected,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              setState(() {
+                _selectedRange = range;
+              });
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               child: Container(
-                alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(horizontal: 14),
-                constraints: const BoxConstraints(minHeight: 48),
                 decoration: BoxDecoration(
                   gradient: isSelected ? _selectedChipGradient(palette) : null,
                   color: isSelected
@@ -302,22 +304,26 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                           color: AppTheme.getHairlineColor(brightness),
                         ),
                 ),
-                child: Text(
-                  range.label,
-                  style: safeGoogleFont(
-                    'Quicksand',
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: isSelected
-                        ? Colors.white
-                        : AppTheme.getMutedColor(brightness),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Text(
+                    range.label,
+                    style: safeGoogleFont(
+                      'Quicksand',
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: isSelected
+                          ? Colors.white
+                          : AppTheme.getMutedColor(brightness),
+                    ),
                   ),
                 ),
               ),
             ),
-          );
-        }).toList(),
-      ),
+          ),
+        );
+      }).toList(),
     );
   }
 

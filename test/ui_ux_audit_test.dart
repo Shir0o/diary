@@ -553,6 +553,25 @@ void main() {
         expectHorizontallyInside(tester, finder, 320, reason: "'$text'");
       }
 
+      // The range chips wrap instead of scrolling horizontally; all four
+      // labels must render complete and inside the viewport.
+      for (final text in const ['Week', 'Month', 'Year', 'All Time']) {
+        final finder = find.text(text);
+        expect(finder, findsOneWidget, reason: "'$text' must be rendered");
+        final RenderParagraph paragraph = tester.renderObject(finder);
+        expect(
+          paragraph.didExceedMaxLines,
+          isFalse,
+          reason: "'$text' must not overflow or truncate",
+        );
+        expect(
+          paragraph.overflow,
+          isNot(TextOverflow.ellipsis),
+          reason: "'$text' must not ellipsize",
+        );
+        expectHorizontallyInside(tester, finder, 320, reason: "'$text'");
+      }
+
       await captureGolden(tester, 'small_analytics');
 
       await expectScreenGuidelines(
