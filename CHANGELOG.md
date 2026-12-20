@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/Shir0o/diary/compare/v0.8.0...v0.8.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **ui:** wrap analytics range chips on narrow viewports ([#131](https://github.com/Shir0o/diary/issues/131)) ([c732ef2](https://github.com/Shir0o/diary/commit/c732ef271fa4c49402fe59fe39f361a684c0926a))
+
 ## [0.8.0](https://github.com/Shir0o/diary/compare/v0.7.1...v0.8.0) (2026-12-17)
 
 
