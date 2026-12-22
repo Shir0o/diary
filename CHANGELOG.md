@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/Shir0o/diary/compare/v0.8.1...v0.8.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **privacy:** exclude diary attachments and move temp DB ([#136](https://github.com/Shir0o/diary/issues/136)) ([68485c5](https://github.com/Shir0o/diary/commit/68485c5a08da11a7d36018ccb2f2cbb7c9fd1af7))
+
 ## [0.8.1](https://github.com/Shir0o/diary/compare/v0.8.0...v0.8.1) (2026-12-20)
 
 
