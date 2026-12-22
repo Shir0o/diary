@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/Shir0o/diary/compare/v0.8.2...v0.9.0) (2026-12-22)
+
+
+### Features
+
+* **privacy:** complete onboarding notice and warn on plaintext fallback ([#138](https://github.com/Shir0o/diary/issues/138)) ([00362c0](https://github.com/Shir0o/diary/commit/00362c010b15a227bcc1aa14d083919d461c7943)), refs [#135](https://github.com/Shir0o/diary/issues/135)
+
 ## [0.8.2](https://github.com/Shir0o/diary/compare/v0.8.1...v0.8.2) (2026-12-22)
 
 
