@@ -1,6 +1,6 @@
 # Diary Privacy Policy and Notice at Collection
 
-**Last updated:** December 17, 2026
+**Last updated:** December 22, 2026
 
 Diary is a personal journaling app that keeps your entries on your device by
 default. This policy explains what data the app handles, why, how long it is
@@ -22,7 +22,9 @@ kept, and the choices available to you.
   retention period, and sync preferences.
 
 On first launch, before asking for your display name, the app shows a
-Notice at Collection summarizing these categories and purposes.
+Notice at Collection summarizing these categories and purposes, the retention
+and no-sale/no-sharing statements, and a direct link to this full Privacy
+Policy.
 
 **Purposes**
 
@@ -65,12 +67,14 @@ advertising or analytics trackers.
 
 On Android, iOS, and macOS the local SQLite database is encrypted at rest
 with SQLCipher using that key. On Linux, Windows, and web the local SQLite
-database is stored unencrypted. Photo attachments are not encrypted on any
-platform. The database key never leaves the device. The optional biometric
-lock gates the app's UI; it does not separately
-encrypt the database or key, which remain protected by your device lock and
-the operating system's secure storage. While the lock is on, Android also
-blocks screenshots, screen recording and casting of the app.
+database is stored unencrypted. If SQLCipher setup or migration fails on
+Android, iOS, or macOS, Diary warns you at launch and stores the database
+unencrypted for that session, then retries encryption on the next launch.
+Photo attachments are not encrypted on any platform. The database key never
+leaves the device. The optional biometric lock gates the app's UI; it does not
+separately encrypt the database or key, which remain protected by your device
+lock and the operating system's secure storage. While the lock is on, Android
+also blocks screenshots, screen recording and casting of the app.
 
 ## Encrypted Drive backup
 
