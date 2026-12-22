@@ -31,6 +31,16 @@ void main() {
       final body = match!.group(1)!;
 
       expect(body, contains('<exclude domain="database" path="." />'));
+      expect(
+        body,
+        contains('<exclude domain="root" path="app_flutter/entry_images" />'),
+      );
+      expect(
+        body,
+        contains(
+          '<exclude domain="sharedpref" path="FlutterSharedPreferences.xml" />',
+        ),
+      );
       for (final prefs in [
         'FlutterSecureStorage.xml',
         'FlutterSecureKeyStorage.xml',
