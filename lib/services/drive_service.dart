@@ -7,8 +7,8 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:http/http.dart' as http;
 
 import '../data/diary_entry_store.dart';
@@ -738,9 +738,20 @@ class DriveService {
     Uint8List bytes,
     DiaryEntryStore entryStore,
   ) async {
-    final tempDir =
-        await (_tempDatabaseDirectory?.call() ?? sqflite.getDatabasesPath());
+    final tempDir = await _legacyTempDirectory();
     final tempPath = p.join(tempDir, 'temp_import.db');
+    Future<void> cleanTempFiles() async {
+      for (final suffix in ['', '-wal', '-shm', '-journal']) {
+        try {
+          final file = File('$tempPath$suffix');
+          if (await file.exists()) await file.delete();
+        } catch (_) {
+          // Best-effort cleanup of temporary import files.
+        }
+      }
+    }
+
+    await cleanTempFiles();
     try {
       await File(tempPath).writeAsBytes(bytes, flush: true);
       final tempStore = SqliteDiaryEntryStore(
@@ -755,10 +766,16 @@ class DriveService {
         await tempStore.close();
       }
     } finally {
-      for (final suffix in ['', '-wal', '-shm', '-journal']) {
-        final file = File('$tempPath$suffix');
-        if (await file.exists()) await file.delete();
-      }
+      await cleanTempFiles();
+    }
+  }
+
+  Future<String> _legacyTempDirectory() async {
+    if (_tempDatabaseDirectory != null) return _tempDatabaseDirectory();
+    try {
+      return (await getTemporaryDirectory()).path;
+    } catch (_) {
+      return Directory.systemTemp.path;
     }
   }
 
