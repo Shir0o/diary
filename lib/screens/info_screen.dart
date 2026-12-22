@@ -43,7 +43,7 @@ class InfoScreen extends StatelessWidget {
         InfoSection(
           title: 'Backup and privacy',
           body:
-              'Diary stores entries in a local SQLite database. On Android, iOS, and macOS that database is encrypted at rest with SQLCipher; on Linux, Windows, and web it is stored unencrypted. Photo attachments and exported ZIP archives are plaintext files in app storage and are not encrypted. The developers have no server backend and no access to your database or files. Optional location lookup, dictation, and Google Drive sync contact those services only when you choose them. Full Privacy Policy and data export/deletion tools are in Settings.',
+              'Diary stores entries in a local SQLite database. On Android, iOS, and macOS that database is encrypted at rest with SQLCipher; on Linux, Windows, and web it is stored unencrypted. If SQLCipher setup or migration fails, Diary warns you at launch and uses an unencrypted database for that session until setup succeeds. Photo attachments and exported ZIP archives are plaintext files in app storage and are not encrypted. The developers have no server backend and no access to your database or files. Optional location lookup, dictation, and Google Drive sync contact those services only when you choose them. Full Privacy Policy and data export/deletion tools are in Settings.',
         ),
         InfoSection(
           title: 'Security and biometrics',
@@ -97,12 +97,12 @@ class InfoScreen extends StatelessWidget {
         InfoSection(
           title: 'Privacy Policy & Notice at Collection',
           body:
-              'Last updated: December 17, 2026. This policy explains what Diary handles, why, how long it is kept, and the choices available to you. We do not sell personal information and do not use third-party advertising or analytics trackers. Diary also does not track you across websites, so browser Do Not Track and Global Privacy Control signals require no additional action; no cross-site tracking occurs.',
+              'Last updated: December 22, 2026. This policy explains what Diary handles, why, how long it is kept, and the choices available to you. We do not sell personal information and do not use third-party advertising or analytics trackers. Diary also does not track you across websites, so browser Do Not Track and Global Privacy Control signals require no additional action; no cross-site tracking occurs.',
         ),
         InfoSection(
           title: 'Data stored on your device',
           body:
-              'Diary stores your entry text, dates, moods, tags, location labels, and photo attachments in a local SQLite database and local documents directory. On Android, iOS, and macOS the database is encrypted at rest with SQLCipher using a random 256-bit key kept in platform secure storage (Android Keystore / iOS Keychain), protected by your device lock. On Linux, Windows, and web the database is stored unencrypted. Photo attachments are stored as ordinary image files and are not encrypted. The optional biometric lock gates the app UI; it does not separately encrypt the database or key. App settings are stored in local preferences.',
+              'Diary stores your entry text, dates, moods, tags, location labels, and photo attachments in a local SQLite database and local documents directory. On Android, iOS, and macOS the database is encrypted at rest with SQLCipher using a random 256-bit key kept in platform secure storage (Android Keystore / iOS Keychain), protected by your device lock. On Linux, Windows, and web the database is stored unencrypted. If SQLCipher setup or migration fails, Diary warns you at launch and stores the database unencrypted for that session, then retries encryption on the next launch. Photo attachments are stored as ordinary image files and are not encrypted. The optional biometric lock gates the app UI; it does not separately encrypt the database or key. App settings are stored in local preferences.',
         ),
         InfoSection(
           title: 'Requests that can leave your device',

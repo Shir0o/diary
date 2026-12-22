@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:diary/data/in_memory_diary_entry_store.dart';
+import 'package:diary/data/sqlite_diary_entry_store.dart';
 import 'package:diary/main.dart';
 import 'package:diary/models/diary_entry.dart';
 import 'package:diary/screens/calendar_screen.dart';
@@ -23,6 +24,20 @@ class MockGoogleSignInAccount extends Mock implements GoogleSignInAccount {}
 class MockSecurityService extends Mock implements SecurityService {}
 
 class MockThemeService extends Mock implements ThemeService {}
+
+class _FallbackSqliteEntryStore extends SqliteDiaryEntryStore {
+  @override
+  bool get usingPlaintextFallback => true;
+
+  @override
+  Future<List<DiaryEntry>> loadEntries() async => [];
+
+  @override
+  Future<void> deleteEntriesDeletedBefore(DateTime cutoff) async {}
+
+  @override
+  Future<void> close() async {}
+}
 
 void main() {
   late MockGoogleSignIn mockGoogleSignIn;
@@ -308,5 +323,31 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
     expect(find.byType(PrivacyCover), findsNothing);
+  });
+
+  testWidgets('warns at launch when the database fell back to plaintext', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      DiaryApp(
+        entryStore: _FallbackSqliteEntryStore(),
+        authService: authService,
+        securityService: mockSecurityService,
+        themeService: mockThemeService,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Encryption is not active'), findsOneWidget);
+    expect(
+      find.textContaining('stored unencrypted for this session'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('View Privacy Policy'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(InfoScreen), findsOneWidget);
+    expect(find.text('Privacy Policy'), findsOneWidget);
   });
 }

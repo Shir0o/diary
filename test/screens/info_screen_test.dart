@@ -97,6 +97,10 @@ void main() {
       expect(find.text('Requests that can leave your device'), findsOneWidget);
       expect(find.text('Retention and your rights'), findsOneWidget);
       expect(find.textContaining('SQLCipher'), findsOneWidget);
+      expect(
+        find.textContaining('stores the database unencrypted for that session'),
+        findsOneWidget,
+      );
       expect(find.textContaining('Nominatim'), findsOneWidget);
       expect(find.textContaining('export all entries'), findsOneWidget);
       expect(find.textContaining('Do Not Track'), findsOneWidget);

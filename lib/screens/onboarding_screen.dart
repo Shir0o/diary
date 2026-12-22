@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/theme_service.dart';
 import '../config/app_theme.dart';
 import '../helpers/font_helper.dart';
+import 'info_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
   final ThemeService themeService;
@@ -37,6 +38,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     widget.themeService.setTimelineLayout(_selectedLayout);
     widget.themeService.setOnboardingCompleted(true);
     widget.onCompleted();
+  }
+
+  void _openPrivacyPolicy() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (routeContext) => InfoScreen.privacy(
+          onBackPressed: () => Navigator.of(routeContext).pop(),
+        ),
+      ),
+    );
   }
 
   @override
@@ -130,12 +141,35 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Diary stores the name you enter, your entries, and any photos you add locally on this device. Optional location lookup, dictation, and Google Drive sync send data to OpenStreetMap, your device speech service, or your own Google Drive only when you choose them. You can export or delete all data, and read the full Privacy Policy, in Settings.',
+                        'Diary stores the name you enter, your entries, and any photos you add locally on this device. Optional location lookup, dictation, and Google Drive sync send data to OpenStreetMap, your device speech service, or your own Google Drive only when you choose them. If you sign in with Google for Drive sync, we collect your Google profile name, email address, and profile photo. Entries stay on this device until you delete them; Trash auto-deletes after 7, 30, or 90 days when enabled. Cloud backups stay in your Google Drive until you delete all data or disconnect Diary. We do not sell or share your personal information and use no third-party ads, analytics, or cross-site trackers. You can export or delete all data in Settings.',
                         style: safeGoogleFont(
                           'Quicksand',
                           color: bodyColor,
                           fontSize: 12.5,
                           height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: _openPrivacyPolicy,
+                        icon: Icon(
+                          Icons.privacy_tip_outlined,
+                          size: 16,
+                          color: primaryColor,
+                        ),
+                        label: Text(
+                          'View Privacy Policy',
+                          style: safeGoogleFont(
+                            'Quicksand',
+                            color: primaryColor,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(48, 40),
+                          alignment: Alignment.centerLeft,
                         ),
                       ),
                     ],

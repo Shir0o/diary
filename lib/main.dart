@@ -381,6 +381,49 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _checkAuthentication();
     _loadEntries();
+    _showPlaintextFallbackWarning();
+  }
+
+  /// Says so at launch whenever this session fell back to an unencrypted
+  /// database, instead of waiting for Settings to mention it.
+  void _showPlaintextFallbackWarning() {
+    final store = widget.entryStore;
+    if (store is! SqliteDiaryEntryStore || !store.usingPlaintextFallback) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final viewPolicy = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Encryption is not active'),
+          content: const Text(
+            'Diary could not set up encrypted storage on this device, so your '
+            'entries are stored unencrypted for this session. Diary tries '
+            'again each time it starts. See the Privacy Policy for details.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('View Privacy Policy'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      if (viewPolicy == true && mounted) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (routeContext) => InfoScreen.privacy(
+              onBackPressed: () => Navigator.of(routeContext).pop(),
+            ),
+          ),
+        );
+      }
+    });
   }
 
   @override
