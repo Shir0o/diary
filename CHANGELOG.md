@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/Shir0o/diary/compare/v0.9.0...v0.9.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ui:** harden EntryDetailScreen contrast, tap targets, and dark mode ([#140](https://github.com/Shir0o/diary/issues/140)) ([44551a4](https://github.com/Shir0o/diary/commit/44551a418478bc059ce902ec493749abc4d0027c))
+
 ## [0.9.0](https://github.com/Shir0o/diary/compare/v0.8.2...v0.9.0) (2026-12-22)
 
 
