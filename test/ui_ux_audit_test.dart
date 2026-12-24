@@ -656,6 +656,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(EntryDetailScreen), findsOneWidget);
       await captureGolden(tester, 'step4_entry_detail');
+      await expectScreenGuidelines(
+        tester,
+        label: 'EntryDetailScreen (light, click-through)',
+        overflowErrors: overflowErrors,
+      );
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
 
       // Return to the timeline.
       await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
@@ -700,6 +706,78 @@ void main() {
         isEmpty,
         reason: 'RenderFlex overflows detected: $overflowErrors',
       );
+    });
+
+    testWidgets('entry_detail_dark (390x844 @ 1.0x)', (
+      WidgetTester tester,
+    ) async {
+      final overflowErrors = captureOverflowErrors();
+      await pumpAuditApp(
+        tester,
+        themeMode: ThemeMode.dark,
+        brightness: Brightness.dark,
+      );
+
+      await tester.tap(find.text('Starting a new project'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EntryDetailScreen), findsOneWidget);
+
+      await captureGolden(tester, 'entry_detail_dark');
+
+      await expectScreenGuidelines(
+        tester,
+        label: 'EntryDetailScreen (dark)',
+        overflowErrors: overflowErrors,
+      );
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    });
+
+    testWidgets('entry_detail_small_large_font (320x568 @ 1.6x text scale)', (
+      WidgetTester tester,
+    ) async {
+      final overflowErrors = captureOverflowErrors();
+      const size = Size(320, 568);
+      await pumpAuditApp(
+        tester,
+        themeMode: ThemeMode.light,
+        brightness: Brightness.light,
+        size: size,
+        textScaleFactor: 1.6,
+      );
+
+      await tester.tap(find.text('Starting a new project'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EntryDetailScreen), findsOneWidget);
+
+      await captureGolden(tester, 'entry_detail_small_large_font');
+
+      for (final text in const [
+        'Archive',
+        'Delete',
+        'Starting a new project',
+      ]) {
+        final finder = find.text(text);
+        expect(finder, findsOneWidget, reason: "'$text' must be rendered");
+        final RenderParagraph paragraph = tester.renderObject(finder);
+        expect(
+          paragraph.didExceedMaxLines,
+          isFalse,
+          reason: "'$text' must not overflow or truncate",
+        );
+        expect(
+          paragraph.overflow,
+          isNot(TextOverflow.ellipsis),
+          reason: "'$text' must not ellipsize",
+        );
+        expectHorizontallyInside(tester, finder, size.width, reason: "'$text'");
+      }
+
+      await expectScreenGuidelines(
+        tester,
+        label: 'EntryDetailScreen (320dp @ 1.6x)',
+        overflowErrors: overflowErrors,
+      );
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     });
 
     testWidgets('settings_light (390x844 @ 1.0x)', (WidgetTester tester) async {

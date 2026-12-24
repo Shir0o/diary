@@ -41,38 +41,39 @@ class EntryDetailScreen extends StatelessWidget {
     );
   }
 
-  Color _getTagColor(String tag) {
-    switch (tag.toLowerCase()) {
-      case 'work':
-        return const Color(0xFF7A63C9);
-      case 'reading':
-        return const Color(0xFFB06CA6);
-      case 'friends':
-        return const Color(0xFFA86BC9);
-      case 'outdoors':
-        return const Color(0xFF6B9C5A);
-      case 'travel':
-        return const Color(0xFFC78B3C);
+  Color _getArchiveForeground(Brightness brightness, String palette) {
+    if (brightness == Brightness.dark) {
+      return AppTheme.getHeadingColor(brightness);
+    }
+    switch (palette) {
+      case 'rose':
+        return const Color(0xFF96294E);
+      case 'sky':
+        return const Color(0xFF1E5B9E);
+      case 'sage':
+        return const Color(0xFF286A37);
+      case 'lilac':
       default:
-        return AppTheme.getPrimaryColor(themeService.themePalette);
+        return const Color(0xFF4E34B2);
     }
   }
 
-  Color _getTagBg(String tag) {
-    switch (tag.toLowerCase()) {
-      case 'work':
-        return const Color(0xFFEFE9FF);
-      case 'reading':
-        return const Color(0xFFFBE9F6);
-      case 'friends':
-        return const Color(0xFFF3E9FB);
-      case 'outdoors':
-        return const Color(0xFFE6F2E2);
-      case 'travel':
-        return const Color(0xFFF6EDDC);
-      default:
-        return const Color(0xFFEFE9FF);
-    }
+  Color _getArchiveBackground(Brightness brightness, String palette) {
+    return brightness == Brightness.dark
+        ? AppTheme.getPrimaryColor(palette).withValues(alpha: 0.22)
+        : AppTheme.getSoftBg(palette);
+  }
+
+  Color _getDeleteBackground(Brightness brightness) {
+    return brightness == Brightness.dark
+        ? const Color(0xFFE06C88).withValues(alpha: 0.22)
+        : const Color(0xFFFBE9F0);
+  }
+
+  Color _getDeleteForeground(Brightness brightness) {
+    return brightness == Brightness.dark
+        ? const Color(0xFFFFC2D1)
+        : const Color(0xFF9E254C);
   }
 
   @override
@@ -105,45 +106,75 @@ class EntryDetailScreen extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    GestureDetector(
-                      onTap: () => Navigator.of(context).pop(),
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: cardBg,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.05),
-                              blurRadius: 10,
-                              offset: const Offset(0, 4),
+                    Semantics(
+                      button: true,
+                      label: 'Back',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => Navigator.of(context).pop(),
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Center(
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.05),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: Center(
+                                child: Icon(
+                                  Icons.arrow_back_ios_new,
+                                  size: 16,
+                                  color: headingColor,
+                                ),
+                              ),
                             ),
-                          ],
-                        ),
-                        child: const Center(
-                          child: Icon(Icons.arrow_back_ios_new, size: 16),
+                          ),
                         ),
                       ),
                     ),
-                    GestureDetector(
-                      onTap: onEdit,
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: cardBg,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.05),
-                              blurRadius: 10,
-                              offset: const Offset(0, 4),
+                    Semantics(
+                      button: true,
+                      label: 'Edit entry',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onEdit,
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Center(
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.05),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: Center(
+                                child: Icon(
+                                  Icons.edit_outlined,
+                                  size: 18,
+                                  color: headingColor,
+                                ),
+                              ),
                             ),
-                          ],
-                        ),
-                        child: const Center(
-                          child: Text('✏️', style: TextStyle(fontSize: 15)),
+                          ),
                         ),
                       ),
                     ),
@@ -175,8 +206,18 @@ class EntryDetailScreen extends StatelessWidget {
                               Positioned.fill(
                                 child: CustomPaint(
                                   painter: DiagonalStripesPainter(
-                                    color1: const Color(0xFFE7E0F7),
-                                    color2: const Color(0xFFEFE9FB),
+                                    color1: brightness == Brightness.dark
+                                        ? AppTheme.getCardBackground(
+                                            brightness,
+                                            palette,
+                                          )
+                                        : const Color(0xFFE7E0F7),
+                                    color2: brightness == Brightness.dark
+                                        ? AppTheme.getCardBackground2(
+                                            brightness,
+                                            palette,
+                                          )
+                                        : const Color(0xFFEFE9FB),
                                     stripeWidth: 10,
                                   ),
                                 ),
@@ -202,9 +243,12 @@ class EntryDetailScreen extends StatelessWidget {
                                     ],
                                   ),
                                   child: Center(
-                                    child: Text(
-                                      entry.mood,
-                                      style: const TextStyle(fontSize: 27),
+                                    child: ExcludeSemantics(
+                                      // Decorative: the entry mood labels it.
+                                      child: Text(
+                                        entry.mood,
+                                        style: const TextStyle(fontSize: 27),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -239,19 +283,33 @@ class EntryDetailScreen extends StatelessWidget {
                           height: 120,
                           margin: const EdgeInsets.only(bottom: 16),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFEDE0F7),
+                            color: brightness == Brightness.dark
+                                ? AppTheme.getCardBackground(
+                                    brightness,
+                                    palette,
+                                  )
+                                : AppTheme.getSoftBg(palette),
                             borderRadius: BorderRadius.circular(24),
+                            border: Border.all(
+                              color: AppTheme.getHairlineColor(brightness),
+                            ),
                           ),
                           child: Center(
-                            child: Text(
-                              entry.mood,
-                              style: const TextStyle(fontSize: 46),
+                            child: ExcludeSemantics(
+                              // Decorative: the mood pill below labels it.
+                              child: Text(
+                                entry.mood,
+                                style: const TextStyle(fontSize: 46),
+                              ),
                             ),
                           ),
                         ),
 
                       // Meta row
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             DateFormat(
@@ -264,15 +322,17 @@ class EntryDetailScreen extends StatelessWidget {
                               color: faintColor,
                             ),
                           ),
-                          const Spacer(),
-                          if (entry.tags.isNotEmpty) ...[
+                          if (entry.tags.isNotEmpty)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: _getTagBg(entry.tags.first),
+                                color: AppTheme.getTagChipColor(
+                                  entry.tags.first,
+                                  brightness,
+                                ),
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Text(
@@ -281,12 +341,13 @@ class EntryDetailScreen extends StatelessWidget {
                                   'Quicksand',
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
-                                  color: _getTagColor(entry.tags.first),
+                                  color: AppTheme.getTagColor(
+                                    entry.tags.first,
+                                    brightness,
+                                  ),
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                          ],
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 11,
@@ -304,10 +365,14 @@ class EntryDetailScreen extends StatelessWidget {
                               ],
                             ),
                             child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  entry.mood,
-                                  style: const TextStyle(fontSize: 14),
+                                ExcludeSemantics(
+                                  // Decorative: MoodCatalog's label follows it.
+                                  child: Text(
+                                    entry.mood,
+                                    style: const TextStyle(fontSize: 14),
+                                  ),
                                 ),
                                 if (MoodCatalog.labelFor(entry.mood) !=
                                     null) ...[
@@ -346,15 +411,20 @@ class EntryDetailScreen extends StatelessWidget {
                           entry.location!.isNotEmpty) ...[
                         Row(
                           children: [
-                            const Text('📍', style: TextStyle(fontSize: 13)),
+                            const ExcludeSemantics(
+                              // Decorative: the location text labels the row.
+                              child: Text('📍', style: TextStyle(fontSize: 13)),
+                            ),
                             const SizedBox(width: 4),
-                            Text(
-                              entry.location!,
-                              style: safeGoogleFont(
-                                'Quicksand',
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: faintColor,
+                            Flexible(
+                              child: Text(
+                                entry.location!,
+                                style: safeGoogleFont(
+                                  'Quicksand',
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: faintColor,
+                                ),
                               ),
                             ),
                           ],
@@ -378,27 +448,46 @@ class EntryDetailScreen extends StatelessWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: GestureDetector(
-                              onTap: () {
-                                onArchive();
-                                Navigator.of(context).pop();
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 13,
+                            child: Semantics(
+                              button: true,
+                              child: Material(
+                                color: _getArchiveBackground(
+                                  brightness,
+                                  palette,
                                 ),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.getSoftBg(palette),
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    entry.isArchived ? 'Unarchive' : 'Archive',
-                                    style: safeGoogleFont(
-                                      'Quicksand',
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppTheme.getPrimaryColor(palette),
+                                borderRadius: BorderRadius.circular(16),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  onTap: () {
+                                    onArchive();
+                                    Navigator.of(context).pop();
+                                  },
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minHeight: 48,
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          entry.isArchived
+                                              ? 'Unarchive'
+                                              : 'Archive',
+                                          textAlign: TextAlign.center,
+                                          style: safeGoogleFont(
+                                            'Quicksand',
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: _getArchiveForeground(
+                                              brightness,
+                                              palette,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -407,27 +496,40 @@ class EntryDetailScreen extends StatelessWidget {
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: GestureDetector(
-                              onTap: () {
-                                onDelete();
-                                Navigator.of(context).pop();
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 13,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFBE9F0),
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    'Delete',
-                                    style: safeGoogleFont(
-                                      'Quicksand',
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: const Color(0xFFC25A7A),
+                            child: Semantics(
+                              button: true,
+                              child: Material(
+                                color: _getDeleteBackground(brightness),
+                                borderRadius: BorderRadius.circular(16),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  onTap: () {
+                                    onDelete();
+                                    Navigator.of(context).pop();
+                                  },
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minHeight: 48,
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          'Delete',
+                                          textAlign: TextAlign.center,
+                                          style: safeGoogleFont(
+                                            'Quicksand',
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: _getDeleteForeground(
+                                              brightness,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
