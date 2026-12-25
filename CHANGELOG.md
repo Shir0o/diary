@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.2](https://github.com/Shir0o/diary/compare/v0.9.1...v0.9.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **privacy:** sync in-app privacy policy with docs/PRIVACY.md ([#142](https://github.com/Shir0o/diary/issues/142)) ([525ddc6](https://github.com/Shir0o/diary/commit/525ddc6b9cf0710dfa781e1321f16ae2ca07caeb))
+
 ## [0.9.1](https://github.com/Shir0o/diary/compare/v0.9.0...v0.9.1) (2026-12-24)
 
 
