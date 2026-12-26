@@ -174,6 +174,7 @@ void main() {
         'last_remote_version': '1',
         'last_remote_count': 1,
         'backup_encryption_verified': true,
+        'purged_entry_ids': ['entry-1'],
       });
       final store = InMemoryDiaryEntryStore([
         DiaryEntry(
@@ -203,6 +204,7 @@ void main() {
         'last_remote_version',
         'last_remote_count',
         'backup_encryption_verified',
+        'purged_entry_ids',
       ]) {
         expect(prefs.get(key), isNull, reason: key);
       }

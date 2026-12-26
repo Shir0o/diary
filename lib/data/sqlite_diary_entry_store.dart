@@ -49,6 +49,7 @@ class SqlCipherBackend {
       version: options.version,
       onCreate: options.onCreate,
       onUpgrade: options.onUpgrade,
+      onConfigure: options.onConfigure,
       password: password,
     );
   }
@@ -373,6 +374,14 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
   Future<void> deleteAllEntries() async {
     final db = await _openDatabase();
     await db.delete(_entriesTable);
+    try {
+      // Rebuild the file so deleted pages do not linger in free space.
+      await db.execute('VACUUM');
+    } catch (error) {
+      debugPrint(
+        'Could not vacuum database after deleting all entries (${error.runtimeType}).',
+      );
+    }
   }
 
   @override
@@ -383,6 +392,7 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
 
   sqflite.OpenDatabaseOptions get _openOptions => sqflite.OpenDatabaseOptions(
     version: _databaseVersion,
+    onConfigure: (db) => db.execute('PRAGMA secure_delete = ON'),
     onCreate: _createSchema,
     onUpgrade: _onUpgrade,
   );
