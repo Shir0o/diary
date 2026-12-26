@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/diary_entry_store.dart';
+import '../data/purged_entry_log.dart';
 import 'attachment_cleanup.dart';
 import 'backup_key_store.dart';
 import 'drive_service.dart';
@@ -22,6 +23,7 @@ class DataRightsService {
     'last_remote_version',
     'last_remote_count',
     'backup_encryption_verified',
+    PurgedEntryLog.prefsKey,
   ];
 
   final Future<Directory> Function() _exportDirectory;
