@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.3](https://github.com/Shir0o/diary/compare/v0.9.2...v0.9.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **privacy:** wipe purged_entry_ids and enable secure_delete ([#144](https://github.com/Shir0o/diary/issues/144)) ([3b69c8a](https://github.com/Shir0o/diary/commit/3b69c8a18973e24d6e538c9d80f0d4c3168f7c60))
+
 ## [0.9.2](https://github.com/Shir0o/diary/compare/v0.9.1...v0.9.2) (2026-12-25)
 
 
