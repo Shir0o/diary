@@ -40,11 +40,16 @@ jobs:
       - name: Build 0.9.2, 0.10.0 and the fixed version
         run: |
           mkdir -p "$RUNNER_TEMP/apk"
+          # One throwaway key for all three, or Android refuses the update.
+          pw="$(openssl rand -hex 16)"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/check.jks" -storepass "$pw" -keypass "$pw" -alias check -keyalg RSA -validity 30 -dname CN=check
+          printf 'keyAlias=check\nkeyPassword=%s\nstorePassword=%s\nstoreFile=%s\n' "$pw" "$pw" "$RUNNER_TEMP/check.jks" > android/key.properties
           for v in v0.9.2 v0.10.0 "$GITHUB_SHA"; do
             git checkout -q -f "$v"
             flutter pub get
             flutter build apk --release --no-tree-shake-icons --target-platform android-x64
             cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/apk/$v.apk"
+            "$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -1)apksigner" verify --print-certs "$RUNNER_TEMP/apk/$v.apk" | grep SHA-256
           done
           mv "$RUNNER_TEMP/apk/$GITHUB_SHA.apk" "$RUNNER_TEMP/apk/fixed.apk"
 
