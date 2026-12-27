@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/Shir0o/diary/compare/v0.10.0...v0.10.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* open the diary again on Android, and check it before each release ([#153](https://github.com/Shir0o/diary/issues/153)) ([c62a078](https://github.com/Shir0o/diary/commit/c62a078cf40cce3cea1b9256ec37f375a6dea1f6))
+
 ## [0.10.0](https://github.com/Shir0o/diary/compare/v0.9.5...v0.10.0) (2026-12-27)
 
 
