@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/Shir0o/diary/compare/v0.9.5...v0.10.0) (2026-12-27)
+
+
+### Features
+
+* **privacy:** add age gate, sync policy, retention, and iOS backup exclusion (closes [#146](https://github.com/Shir0o/diary/issues/146)) ([#151](https://github.com/Shir0o/diary/issues/151)) ([6f615e9](https://github.com/Shir0o/diary/commit/6f615e9f324612518d9b4ed56898eb2a5b017f5e))
+
 ## [0.9.5](https://github.com/Shir0o/diary/compare/v0.9.4...v0.9.5) (2026-12-27)
 
 
