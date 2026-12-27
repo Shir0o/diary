@@ -26,10 +26,9 @@ t=c[-1] if c else [250,y-5,290,y+5]
 subprocess.run(['adb','shell','input','tap',str((t[0]+t[2])//2),str((t[1]+t[3])//2)])
 P
 }
-maestro test p1.yaml; dump "settings, centered"
+maestro test p1.yaml > /dev/null; maestro test p1.yaml | tail -3; dump "settings, centered"
 sw; sleep 4; dump "after tapping the switch"
 adb shell input text 1234; adb shell input keyevent 66; sleep 4; dump "after the PIN"
 adb shell am force-stop com.shir0o.diary; sleep 1; adb shell monkey -p com.shir0o.diary -c android.intent.category.LAUNCHER 1 > /dev/null; sleep 12; dump "locked start"
 adb shell input text 1234; adb shell input keyevent 66; sleep 5; dump "after unlocking"
-maestro test p1.yaml; maestro test p2.yaml; sleep 3; dump "after Maestro's rightOf tap"
 adb logcat -d | grep -iE "biometric|flutter +:" | tail -40
