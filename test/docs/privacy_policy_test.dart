@@ -1,0 +1,44 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final policy = File(
+    'docs/PRIVACY.md',
+  ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
+
+  test('policy keeps the same Last updated date as the in-app policy', () {
+    expect(policy, contains('**Last updated:** December 27, 2026'));
+  });
+
+  test('policy discloses older Drive backups and Replace cloud backup', () {
+    expect(policy, contains('**Older backups:**'));
+    expect(policy, contains('diary.jsonl'));
+    expect(policy, contains('diary_backup.db'));
+    expect(policy, contains('including their old revisions'));
+    expect(policy, contains('**Replace cloud backup**'));
+    expect(policy, contains('overwrites that backup with the entries on this'));
+    expect(
+      policy,
+      contains('A backup made by a newer version of Diary is never replaced'),
+    );
+  });
+
+  test('Notice at Collection gives retention for every data category', () {
+    expect(policy, contains('**Display name:**'));
+    expect(policy, contains('**Google account profile details:**'));
+    expect(policy, contains('**Typed location and search text:**'));
+    expect(policy, contains('**Speech audio:**'));
+  });
+
+  test('policy discloses Android and iOS backup exclusions', () {
+    expect(policy, contains('excluded from cloud backup and device transfer'));
+    expect(policy, contains('excluded from device backups'));
+  });
+
+  test('policy discloses the neutral age screen and under-13 stop', () {
+    expect(policy, contains('neutral age question'));
+    expect(policy, contains('neutral age screen on first launch'));
+    expect(policy, contains('users under 13 cannot continue'));
+  });
+}

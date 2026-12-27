@@ -1,6 +1,6 @@
 # Diary Privacy Policy and Notice at Collection
 
-**Last updated:** December 22, 2026
+**Last updated:** December 27, 2026
 
 Diary is a personal journaling app that keeps your entries on your device by
 default. This policy explains what data the app handles, why, how long it is
@@ -21,10 +21,11 @@ kept, and the choices available to you.
 - App settings such as theme, display name, biometric-lock preference, trash
   retention period, and sync preferences.
 
-On first launch, before asking for your display name, the app shows a
-Notice at Collection summarizing these categories and purposes, the retention
-and no-sale/no-sharing statements, and a direct link to this full Privacy
-Policy.
+On first launch, the app asks a neutral age question before collecting personal
+information and does not continue if you are under 13. Before asking for your
+display name, it shows a Notice at Collection summarizing these categories and
+purposes, the retention and no-sale/no-sharing statements, and a direct link to
+this full Privacy Policy.
 
 **Purposes**
 
@@ -37,12 +38,26 @@ Policy.
 
 **Retention**
 
-Entries remain on your device until you delete them, empty Trash, or
-auto-delete removes trashed entries after the retention period you select
-(7, 30, or 90 days). Cloud backups remain in the hidden app-data folder of
-your Google Drive until you delete all data in Settings while signed in, or
-disconnect Diary from your Google account (Drive settings → Manage apps),
-which removes its hidden app data.
+- **Entries and photo attachments:** remain on your device until you delete
+  them, empty Trash, or auto-delete removes trashed entries after the
+  retention period you select (7, 30, or 90 days). Permanently deleted entries
+  and their local photos are removed from the device.
+- **Display name:** stored only in this device's local preferences and kept
+  until you change it or delete all data in Settings.
+- **Google account profile details:** read from Google when you sign in and
+  used only while signed in to show your account and authorize Drive sync.
+  The developer does not store them; they are cleared from the app when you
+  sign out.
+- **Typed location and search text:** sent to OpenStreetMap's Nominatim service
+  only for the lookup you request and not kept by the developer. A returned
+  place label is stored with that entry until you change or delete the entry.
+- **Speech audio:** handled by your device's speech-recognition service for
+  the dictation you request. The developer does not receive or store the
+  audio.
+- **Cloud backups:** remain in the hidden app-data folder of your Google Drive
+  until you delete all data in Settings while signed in, or disconnect Diary
+  from your Google account (Drive settings → Manage apps), which removes its
+  hidden app data.
 
 **How to exercise your rights**
 
@@ -75,6 +90,11 @@ leaves the device. The optional biometric lock gates the app's UI; it does not
 separately encrypt the database or key, which remain protected by your device
 lock and the operating system's secure storage. While the lock is on, Android
 also blocks screenshots, screen recording and casting of the app.
+
+On Android, the local database, `entry_images` folder, and app preferences are
+excluded from cloud backup and device transfer. On iOS, the database and
+`entry_images` folder are excluded from device backups (iCloud and computer
+backups).
 
 ## Encrypted Drive backup
 
@@ -166,7 +186,9 @@ no cross-site tracking occurs.
 ## Children's privacy
 
 Diary is not directed at children under 13 and does not knowingly collect
-personal information from children.
+personal information from children. A neutral age screen on first launch asks
+your age before any personal information is collected, and users under 13
+cannot continue.
 
 ## Changes
 

@@ -95,18 +95,59 @@ void main() {
       );
       expect(find.text('Data stored on your device'), findsOneWidget);
       expect(find.text('Requests that can leave your device'), findsOneWidget);
+      expect(find.text('Encrypted Drive backup'), findsOneWidget);
       expect(find.text('Retention and your rights'), findsOneWidget);
+      expect(find.textContaining('December 27, 2026'), findsOneWidget);
       expect(find.textContaining('SQLCipher'), findsOneWidget);
       expect(
         find.textContaining('stores the database unencrypted for that session'),
         findsOneWidget,
       );
-      expect(find.textContaining('Nominatim'), findsOneWidget);
+      expect(
+        find.textContaining('The database key never leaves the device'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('excluded from device backups'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Nominatim'), findsWidgets);
       expect(find.textContaining('export all entries'), findsOneWidget);
       expect(find.textContaining('Do Not Track'), findsOneWidget);
       expect(find.textContaining('plaintext ZIP'), findsOneWidget);
       expect(
         find.textContaining('Raw coordinates are not stored'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Older backups'), findsOneWidget);
+      expect(find.textContaining('diary.jsonl'), findsWidgets);
+      expect(find.textContaining('diary_backup.db'), findsWidgets);
+      expect(
+        find.textContaining('including their old revisions'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Replace cloud backup'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'overwrites that backup with the entries on this phone',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'A backup made by a newer version of Diary is never replaced',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Display name stays in local preferences'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Speech audio is handled'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'signed out, Delete all data keeps the cloud backup',
+        ),
         findsOneWidget,
       );
     });

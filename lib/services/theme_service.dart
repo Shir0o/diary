@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_theme.dart';
+import '../helpers/age_gate.dart';
 
 class ThemeService extends ChangeNotifier {
   static const String _themeModeKey = 'theme_mode';
@@ -13,12 +14,14 @@ class ThemeService extends ChangeNotifier {
   String _themePalette = 'lilac';
   String _timelineLayout = 'playful';
   bool _onboardingCompleted = false;
+  bool _ageVerified = false;
   String _userName = 'Sarah';
 
   ThemeMode get themeMode => _themeMode;
   String get themePalette => _themePalette;
   String get timelineLayout => _timelineLayout;
   bool get onboardingCompleted => _onboardingCompleted;
+  bool get ageVerified => _ageVerified;
   String get userName => _userName;
 
   ThemeService() {
@@ -36,6 +39,7 @@ class ThemeService extends ChangeNotifier {
     _themePalette = prefs.getString(_themePaletteKey) ?? 'lilac';
     _timelineLayout = prefs.getString(_timelineLayoutKey) ?? 'playful';
     _onboardingCompleted = prefs.getBool(_onboardingCompletedKey) ?? false;
+    _ageVerified = prefs.getBool(ageVerifiedPreferenceKey) ?? false;
     _userName = prefs.getString(_userNameKey) ?? 'Sarah';
 
     notifyListeners();
@@ -75,6 +79,15 @@ class ThemeService extends ChangeNotifier {
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_onboardingCompletedKey, completed);
+  }
+
+  Future<void> setAgeVerified(bool verified) async {
+    if (_ageVerified == verified) return;
+    _ageVerified = verified;
+    notifyListeners();
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(ageVerifiedPreferenceKey, verified);
   }
 
   Future<void> setUserName(String name) async {

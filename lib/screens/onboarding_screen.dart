@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/theme_service.dart';
 import '../config/app_theme.dart';
+import '../helpers/age_gate.dart';
 import '../helpers/font_helper.dart';
 import 'info_screen.dart';
 
@@ -23,11 +24,29 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     text: 'Sarah',
   );
   String _selectedLayout = 'playful';
+  final TextEditingController _ageController = TextEditingController();
+  bool _ageVerified = false;
+  String? _ageError;
 
   @override
   void dispose() {
+    _ageController.dispose();
     _nameController.dispose();
     super.dispose();
+  }
+
+  void _submitAge() {
+    final error = ageGateValidationError(_ageController.text);
+    if (error != null) {
+      setState(() => _ageError = error);
+      return;
+    }
+
+    widget.themeService.setAgeVerified(true);
+    setState(() {
+      _ageError = null;
+      _ageVerified = true;
+    });
   }
 
   void _submit() {
@@ -55,6 +74,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final theme = Theme.of(context);
     final brightness = theme.brightness;
     final palette = widget.themeService.themePalette;
+
+    if (!_ageVerified) {
+      return _buildAgeGate(brightness, palette);
+    }
 
     final bgGradient = AppTheme.getScreenBackground(brightness, palette);
     final cardBg = AppTheme.getCardBackground(brightness, palette);
@@ -141,7 +164,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Diary stores the name you enter, your entries, and any photos you add locally on this device. Optional location lookup, dictation, and Google Drive sync send data to OpenStreetMap, your device speech service, or your own Google Drive only when you choose them. If you sign in with Google for Drive sync, we collect your Google profile name, email address, and profile photo. Entries stay on this device until you delete them; Trash auto-deletes after 7, 30, or 90 days when enabled. Cloud backups stay in your Google Drive until you delete all data or disconnect Diary. We do not sell or share your personal information and use no third-party ads, analytics, or cross-site trackers. You can export or delete all data in Settings.',
+                        'Diary stores the name you enter, your entries, and any photos you add locally on this device. Optional location lookup, dictation, and Google Drive sync send data to OpenStreetMap, your device speech service, or your own Google Drive only when you choose them. If you sign in with Google for Drive sync, we collect your Google profile name, email address, and profile photo. Your display name stays on this device until you change it or delete all data; Google profile details are used only while you are signed in and are not stored by the developer. Location search text and dictation audio are not kept by the developer. Entries stay on this device until you delete them; Trash auto-deletes after 7, 30, or 90 days when enabled. Cloud backups stay in your Google Drive until you delete all data or disconnect Diary. We do not sell or share your personal information and use no third-party ads, analytics, or cross-site trackers. You can export or delete all data in Settings.',
                         style: safeGoogleFont(
                           'Quicksand',
                           color: bodyColor,
@@ -338,6 +361,124 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ),
                 const SizedBox(height: 24),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAgeGate(Brightness brightness, String palette) {
+    final bgGradient = AppTheme.getScreenBackground(brightness, palette);
+    final cardBg = AppTheme.getCardBackground(brightness, palette);
+    final headingColor = AppTheme.getHeadingColor(brightness);
+    final bodyColor = AppTheme.getBodyColor(brightness);
+    final primaryColor = AppTheme.getPrimaryColor(palette);
+
+    return Scaffold(
+      body: Container(
+        decoration: BoxDecoration(gradient: bgGradient),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(22),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 20,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'AGE CHECK',
+                      style: safeGoogleFont(
+                        'Space Mono',
+                        color: AppTheme.getFaintColor(brightness),
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.5,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'How old are you?',
+                      style: safeGoogleFont(
+                        'Quicksand',
+                        color: headingColor,
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'We ask before you start setting up Diary.',
+                      style: safeGoogleFont(
+                        'Quicksand',
+                        color: bodyColor,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _ageController,
+                      keyboardType: TextInputType.number,
+                      style: safeGoogleFont(
+                        'Quicksand',
+                        color: headingColor,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Enter your age',
+                        errorText: _ageError,
+                        hintStyle: TextStyle(
+                          color: AppTheme.getFaintColor(brightness),
+                        ),
+                        border: UnderlineInputBorder(
+                          borderSide: BorderSide(
+                            color: AppTheme.getHairlineColor(brightness),
+                          ),
+                        ),
+                        focusedBorder: UnderlineInputBorder(
+                          borderSide: BorderSide(color: primaryColor, width: 2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    GestureDetector(
+                      onTap: _submitAge,
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        decoration: BoxDecoration(
+                          gradient: AppTheme.getAccentGradient(palette),
+                          borderRadius: BorderRadius.circular(26),
+                        ),
+                        child: Center(
+                          child: Text(
+                            'Continue',
+                            style: safeGoogleFont(
+                              'Quicksand',
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

@@ -6,6 +6,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/age_gate.dart';
 import '../helpers/font_helper.dart';
 import '../services/auth_service.dart';
 import '../services/backup_codec.dart';
@@ -183,6 +184,23 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  Future<void> _signInWithAgeGate() async {
+    if (!widget.themeService.ageVerified && !await _showAgeGateDialog()) {
+      return;
+    }
+    await widget.authService.signIn();
+  }
+
+  Future<bool> _showAgeGateDialog() async {
+    final verified = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => const _AgeGateDialog(),
+    );
+    if (verified != true) return false;
+    await widget.themeService.setAgeVerified(true);
+    return true;
+  }
+
   void _showNameEditDialog() {
     _nameController.text = widget.themeService.userName;
     showDialog(
@@ -317,9 +335,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                     palette,
                                     icon: Icons.login,
                                     title: 'Sign in with Google',
-                                    onTap: () async {
-                                      await widget.authService.signIn();
-                                    },
+                                    onTap: _signInWithAgeGate,
                                   )
                                 else
                                   _buildAccountItem(brightness, palette, user),
@@ -1453,5 +1469,67 @@ class _SettingsScreenState extends State<SettingsScreen>
     final syncAt = _lastSyncAt;
     if (syncAt == null) return 'Never';
     return DateFormat('MMM d, yyyy • h:mm a').format(syncAt);
+  }
+}
+
+class _AgeGateDialog extends StatefulWidget {
+  const _AgeGateDialog();
+
+  @override
+  State<_AgeGateDialog> createState() => _AgeGateDialogState();
+}
+
+class _AgeGateDialogState extends State<_AgeGateDialog> {
+  final TextEditingController _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final error = ageGateValidationError(_controller.text);
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('How old are you?'),
+      content: SizedBox(
+        width: 280,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('We ask before you sign in with Google.'),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                hintText: 'Enter your age',
+                errorText: _error,
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(onPressed: _submit, child: const Text('Continue')),
+      ],
+    );
   }
 }
