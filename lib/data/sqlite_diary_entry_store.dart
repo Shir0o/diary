@@ -142,6 +142,9 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
   static Future<String> _defaultDatabasePath() async =>
       p.join(await sqflite.getDatabasesPath(), _databaseName);
 
+  /// The default database path, used when no [databasePath] is given.
+  static Future<String> defaultDatabasePath() => _defaultDatabasePath();
+
   /// Whether [path] exists and starts with the plaintext SQLite header.
   static Future<bool> hasPlaintextHeader(String path) async {
     final file = File(path);
