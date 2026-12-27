@@ -302,9 +302,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                           final user = widget.authService.currentUser;
 
                           return ListView(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 8,
+                            padding: EdgeInsets.fromLTRB(
+                              20,
+                              8,
+                              20,
+                              24 + MediaQuery.paddingOf(context).bottom,
                             ),
                             children: [
                               _buildSectionHeader('ACCOUNT'),
@@ -498,7 +500,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                               ]),
                               const SizedBox(height: 32),
                               _buildFooter(brightness),
-                              const SizedBox(height: 50),
                             ],
                           );
                         },

@@ -331,6 +331,50 @@ void main() {
     );
   }
 
+  double floatingNavBarTop(WidgetTester tester) {
+    final navRow = find
+        .ancestor(of: find.text('🏠'), matching: find.byType(Row))
+        .first;
+    return tester.getTopLeft(navRow).dy;
+  }
+
+  Future<void> scrollScreenToBottom(
+    WidgetTester tester,
+    Type screenType,
+  ) async {
+    final scrollable = find
+        .descendant(
+          of: find.byType(screenType),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final state = tester.state<ScrollableState>(scrollable);
+    state.position.jumpTo(state.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> expectTimelineRailBounded(
+    WidgetTester tester,
+    String firstMood,
+  ) async {
+    final rail = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is DottedLinePainter,
+    );
+    expect(rail, findsOneWidget);
+    final railRect = tester.getRect(rail);
+    final navBarTop = floatingNavBarTop(tester);
+    expect(
+      railRect.bottom,
+      lessThanOrEqualTo(navBarTop),
+      reason: 'the timeline rail must stop above the floating bottom nav bar',
+    );
+    expect(
+      railRect.top,
+      closeTo(tester.getCenter(find.text(firstMood).first).dy, 1.0),
+      reason: 'the timeline rail must start at the first entry badge center',
+    );
+  }
+
   /// Fails when any widget matched by [finder] is laid out outside the
   /// horizontal bounds of a [width]-wide viewport.
   void expectHorizontallyInside(
@@ -845,6 +889,69 @@ void main() {
         label: 'Settings (320dp @ 1.6x)',
         overflowErrors: overflowErrors,
       );
+    });
+
+    testWidgets('bottom_nav_clearance (Analytics and Settings)', (
+      WidgetTester tester,
+    ) async {
+      await pumpAuditApp(
+        tester,
+        themeMode: ThemeMode.light,
+        brightness: Brightness.light,
+      );
+
+      await tester.tap(find.text('📊'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AnalyticsScreen), findsOneWidget);
+      await scrollScreenToBottom(tester, AnalyticsScreen);
+
+      final insightText = find.textContaining('You wrote 2 entries');
+      expect(insightText, findsOneWidget);
+      final insightCard = find
+          .ancestor(of: insightText, matching: find.byType(Container))
+          .first;
+      expect(
+        tester.getBottomLeft(insightCard).dy,
+        lessThanOrEqualTo(floatingNavBarTop(tester)),
+        reason: 'Analytics insight content must clear the floating bottom nav',
+      );
+
+      await tester.tap(find.text('⚙️'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      await scrollScreenToBottom(tester, SettingsScreen);
+
+      final footerText = find.text(
+        'Your entries are stored locally on this device.',
+      );
+      expect(footerText, findsOneWidget);
+      final footerColumn = find
+          .ancestor(of: footerText, matching: find.byType(Column))
+          .first;
+      expect(
+        tester.getBottomLeft(footerColumn).dy,
+        lessThanOrEqualTo(floatingNavBarTop(tester)),
+        reason: 'Settings footer must clear the floating bottom nav',
+      );
+    });
+
+    testWidgets('timeline_rail_bounds (playful)', (WidgetTester tester) async {
+      await pumpAuditApp(
+        tester,
+        themeMode: ThemeMode.light,
+        brightness: Brightness.light,
+      );
+      await expectTimelineRailBounded(tester, '☕');
+    });
+
+    testWidgets('timeline_rail_bounds (compact)', (WidgetTester tester) async {
+      when(() => mockThemeService.timelineLayout).thenReturn('compact');
+      await pumpAuditApp(
+        tester,
+        themeMode: ThemeMode.light,
+        brightness: Brightness.light,
+      );
+      await expectTimelineRailBounded(tester, '☕');
     });
 
     testWidgets('calendar_light (390x844 @ 1.0x)', (WidgetTester tester) async {
