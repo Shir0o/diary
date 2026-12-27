@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.5](https://github.com/Shir0o/diary/compare/v0.9.4...v0.9.5) (2026-12-27)
+
+
+### Bug Fixes
+
+* **ui:** clear floating bottom nav bar and bound timeline rail ([#149](https://github.com/Shir0o/diary/issues/149)) ([ed2c7af](https://github.com/Shir0o/diary/commit/ed2c7afa9343ed318fbcba3aca2512af43b857e9))
+
 ## [0.9.4](https://github.com/Shir0o/diary/compare/v0.9.3...v0.9.4) (2026-12-27)
 
 
