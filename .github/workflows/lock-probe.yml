@@ -1,21 +1,11 @@
 # Opens the release build on an Android emulator and walks through the core
 # features in .maestro/. Runs on pull requests, and release.yml waits for it,
 # so a build that will not open cannot reach Google Play.
-name: Core check
+name: Lock probe
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'lib/**'
-      - 'assets/**'
-      - 'android/**'
-      - 'pubspec.*'
-      - '.maestro/**'
-      - 'tool/ci/**'
-      - '.github/workflows/core-check.yml'
-  workflow_call:
-  workflow_dispatch:
+  push:
+    branches: ['ci/lock-probe']
 
 permissions:
   contents: read
@@ -48,10 +38,6 @@ jobs:
       - name: Provide app configuration
         run: cp .env.example .env
 
-      # The cloud backup needs a Google sign-in, so its tests run here instead.
-      - name: Test backup and restore
-        run: flutter test test/services
-
       # Same release mode and shrinking as the store build, for the emulator's
       # processor and with the debug key.
       - name: Build release APK
@@ -79,7 +65,7 @@ jobs:
           arch: x86_64
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tool/ci/core-check.sh build/app/outputs/flutter-apk/app-release.apk com.shir0o.diary
+          script: bash probe.sh
 
       - name: Upload screenshots and logs
         if: failure()

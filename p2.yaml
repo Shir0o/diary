@@ -1,0 +1,4 @@
+appId: com.shir0o.diary
+---
+- tapOn:
+    rightOf: "Biometric Lock.*"
