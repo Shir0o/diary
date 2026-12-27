@@ -1,0 +1,75 @@
+# Write an entry, reopen it, then lock the diary and unlock it.
+appId: com.shir0o.diary
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "(Enter your age|A diary you.*)"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Enter your age"
+    commands:
+      - tapOn: "Enter your age"
+      - inputText: "30"
+      - hideKeyboard
+      - tapOn: "Continue"
+- scrollUntilVisible:
+    element: "Get Started"
+    direction: DOWN
+- tapOn: "Get Started"
+
+# Write an entry.
+- tapOn: "Write First Entry"
+- tapOn: "Write your heart out.*"
+- inputText: "Sample entry"
+- tapOn: "Save(\nSave)?"
+
+# Reopen it after a restart.
+- extendedWaitUntil:
+    visible: ".*Sample entry.*"
+    timeout: 20000
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: ".*Sample entry.*"
+    timeout: 60000
+- tapOn: ".*Sample entry.*"
+- extendedWaitUntil:
+    visible: ".*Sample entry.*"
+    timeout: 20000
+- back
+
+# Turn on the lock.
+- tapOn: "Settings.*"
+- scrollUntilVisible:
+    element: "Biometric Lock.*"
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    rightOf: "Biometric Lock.*"
+- extendedWaitUntil:
+    visible: ".*(PIN|unlock your diary).*"
+    timeout: 20000
+- inputText: "1234"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Biometric Lock.*"
+    timeout: 20000
+
+# The diary opens locked, and unlocks.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: ".*(Diary is Locked|unlock your diary|PIN).*"
+    timeout: 60000
+- runFlow:
+    when:
+      notVisible: ".*PIN.*"
+    commands:
+      - tapOn: ".*Unlock with Biometrics.*"
+- inputText: "1234"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: ".*Sample entry.*"
+    timeout: 30000
