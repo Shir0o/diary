@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/diary_entry_store.dart';
 import '../data/purged_entry_log.dart';
+import '../data/sqlite_diary_entry_store.dart';
 import 'attachment_cleanup.dart';
 import 'backup_key_store.dart';
 import 'drive_service.dart';
@@ -29,16 +30,19 @@ class DataRightsService {
   final Future<Directory> Function() _exportDirectory;
   final Future<void> Function(File file) _shareFile;
   final Future<Directory> Function()? _attachmentsDirectory;
+  final Future<Directory> Function()? _databasesDirectory;
   final BackupKeyStore _backupKeyStore;
 
   DataRightsService({
     Future<Directory> Function()? exportDirectory,
     Future<void> Function(File file)? shareFile,
     Future<Directory> Function()? attachmentsDirectory,
+    Future<Directory> Function()? databasesDirectory,
     BackupKeyStore? backupKeyStore,
   }) : _exportDirectory = exportDirectory ?? getTemporaryDirectory,
        _backupKeyStore = backupKeyStore ?? BackupKeyStore(),
        _attachmentsDirectory = attachmentsDirectory,
+       _databasesDirectory = databasesDirectory,
        _shareFile =
            shareFile ??
            ((file) async {
@@ -130,6 +134,7 @@ class DataRightsService {
     await deleteLocalImageFiles(localPaths);
 
     await store.deleteAllEntries();
+    await _deleteDatabaseLeftovers();
     await _deleteAttachmentDirectoryContents();
 
     final prefs = await SharedPreferences.getInstance();
@@ -142,6 +147,31 @@ class DataRightsService {
     // Always, signed in or not: the cached backup key is local data. A cloud
     // backup left behind while signed out needs its passphrase again.
     await _backupKeyStore.delete();
+  }
+
+  Future<void> _deleteDatabaseLeftovers() async {
+    try {
+      final directory =
+          await _databasesDirectory?.call() ??
+          Directory(
+            p.dirname(await SqliteDiaryEntryStore.defaultDatabasePath()),
+          );
+      if (!await directory.exists()) return;
+      final leftoverPattern = RegExp(
+        r'\.(?:unreadable-.*|plain\.bak|migrating)(?:-wal|-shm|-journal)?$',
+      );
+      await for (final entity in directory.list(followLinks: false)) {
+        if (entity is! File) continue;
+        if (!leftoverPattern.hasMatch(p.basename(entity.path))) continue;
+        try {
+          await entity.delete();
+        } catch (_) {
+          // Best-effort cleanup of leftover database copies.
+        }
+      }
+    } catch (_) {
+      // The databases directory is unavailable in some environments.
+    }
   }
 
   Future<void> _deleteAttachmentDirectoryContents() async {
