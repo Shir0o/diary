@@ -4,7 +4,7 @@ appId: com.shir0o.diary
 - launchApp:
     clearState: true
 - extendedWaitUntil:
-    visible: "(Enter your age|Enter your name.*)"
+    visible: "(Enter your age|WHAT IS YOUR NAME.*)"
     timeout: 60000
 - runFlow:
     when:
@@ -15,12 +15,6 @@ appId: com.shir0o.diary
       - hideKeyboard
       - tapOn: "Continue"
 - scrollUntilVisible:
-    element: "Enter your name.*"
-    direction: DOWN
-- tapOn: "Enter your name.*"
-- inputText: "Alex Sample"
-- hideKeyboard
-- scrollUntilVisible:
     element: "Get Started"
     direction: DOWN
 - tapOn: "Get Started"
@@ -29,7 +23,7 @@ appId: com.shir0o.diary
 - tapOn: "Write First Entry"
 - tapOn: "Write your heart out.*"
 - inputText: "Sample entry"
-- tapOn: "Save"
+- tapOn: "Save(\nSave)?"
 
 # Reopen it after a restart.
 - extendedWaitUntil:
@@ -47,7 +41,6 @@ appId: com.shir0o.diary
 - back
 
 # Turn on the lock.
-- tapOn: "Menu"
 - tapOn: "Settings.*"
 - scrollUntilVisible:
     element: "Biometric Lock.*"
