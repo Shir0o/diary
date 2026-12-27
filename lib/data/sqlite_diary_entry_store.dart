@@ -395,7 +395,9 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
 
   sqflite.OpenDatabaseOptions get _openOptions => sqflite.OpenDatabaseOptions(
     version: _databaseVersion,
-    onConfigure: (db) => db.execute('PRAGMA secure_delete = ON'),
+    // Android refuses execute() for a PRAGMA that answers with a row, and then
+    // the diary can't open.
+    onConfigure: (db) => db.rawQuery('PRAGMA secure_delete = ON'),
     onCreate: _createSchema,
     onUpgrade: _onUpgrade,
   );
