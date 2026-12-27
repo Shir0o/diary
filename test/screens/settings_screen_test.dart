@@ -14,6 +14,7 @@ import 'package:diary/services/drive_service.dart';
 import 'package:diary/services/security_service.dart';
 import 'package:diary/services/theme_service.dart';
 import 'package:diary/config/app_theme.dart';
+import 'package:diary/helpers/age_gate.dart';
 import 'package:diary/data/diary_entry_store.dart';
 import 'package:diary/data/sqlite_diary_entry_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -102,6 +103,8 @@ void main() {
     ).thenAnswer((_) async => {});
 
     when(() => mockThemeService.themeMode).thenReturn(ThemeMode.system);
+    when(() => mockThemeService.ageVerified).thenReturn(false);
+    when(() => mockThemeService.setAgeVerified(any())).thenAnswer((_) async {});
     when(() => mockThemeService.clearUserName()).thenAnswer((_) async {});
     when(() => mockThemeService.setThemeMode(any())).thenAnswer((_) async {});
     when(() => mockThemeService.addListener(any())).thenReturn(null);
@@ -161,6 +164,78 @@ void main() {
     // Cloud Sync Items
     expect(find.text('Auto-sync'), findsOneWidget);
     expect(find.text('Sync now'), findsOneWidget);
+  });
+
+  testWidgets('SettingsScreen blocks under-13 Google sign-in', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    await tester.pumpWidget(createWidgetUnderTest());
+    await tester.tap(find.text('Sign in with Google'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('How old are you?'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '12');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Diary is intended for users 13 and older.'),
+      findsOneWidget,
+    );
+    verifyNever(() => mockThemeService.setAgeVerified(any()));
+    verifyNever(() => mockGoogleSignIn.authenticate());
+  });
+
+  testWidgets('SettingsScreen verifies 13+ before Google sign-in', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    when(() => mockThemeService.setAgeVerified(true)).thenAnswer((_) async {
+      SharedPreferences.setMockInitialValues({ageVerifiedPreferenceKey: true});
+    });
+    when(
+      () => mockGoogleSignIn.authenticate(),
+    ).thenAnswer((_) async => mockAccount);
+
+    await tester.pumpWidget(createWidgetUnderTest());
+    await tester.tap(find.text('Sign in with Google'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '13');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    verify(() => mockThemeService.setAgeVerified(true)).called(1);
+    verify(() => mockGoogleSignIn.authenticate()).called(1);
+  });
+
+  testWidgets('SettingsScreen skips age dialog once age is verified', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    when(() => mockThemeService.ageVerified).thenReturn(true);
+    SharedPreferences.setMockInitialValues({ageVerifiedPreferenceKey: true});
+    when(
+      () => mockGoogleSignIn.authenticate(),
+    ).thenAnswer((_) async => mockAccount);
+
+    await tester.pumpWidget(createWidgetUnderTest());
+    await tester.tap(find.text('Sign in with Google'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('How old are you?'), findsNothing);
+    verifyNever(() => mockThemeService.setAgeVerified(any()));
+    verify(() => mockGoogleSignIn.authenticate()).called(1);
   });
 
   testWidgets('SettingsScreen shows user info when signed in', (

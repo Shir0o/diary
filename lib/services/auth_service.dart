@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'drive_service.dart';
 
 import '../config/app_config.dart';
+import '../helpers/age_gate.dart';
 
 class AuthService {
   static const String autoSyncPreferenceKey = 'auto_sync';
@@ -77,7 +78,13 @@ class AuthService {
     }
   }
 
+  Future<bool> _isAgeVerified() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(ageVerifiedPreferenceKey) ?? false;
+  }
+
   Future<GoogleSignInAccount?> signIn() async {
+    if (!await _isAgeVerified()) return null;
     try {
       final user = await _googleSignIn.authenticate();
       if (_currentUser != user) {
@@ -106,11 +113,13 @@ class AuthService {
   }
 
   /// Only attempts lightweight Google sign-in when the user has opted into
-  /// cloud sync, avoiding silent account access on first launch.
+  /// cloud sync and passed the age gate, avoiding silent account access on
+  /// first launch.
   Future<GoogleSignInAccount?> silentSignInIfOptedIn() async {
     final prefs = await SharedPreferences.getInstance();
     final optedIn = prefs.getBool(autoSyncPreferenceKey) ?? false;
-    if (!optedIn) return null;
+    final ageVerified = prefs.getBool(ageVerifiedPreferenceKey) ?? false;
+    if (!optedIn || !ageVerified) return null;
     return silentSignIn();
   }
 

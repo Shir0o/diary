@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:diary/helpers/age_gate.dart';
 import 'package:diary/services/auth_service.dart';
 
 class MockGoogleSignIn extends Mock implements GoogleSignIn {}
@@ -48,7 +49,8 @@ void main() {
   });
 
   group('AuthService', () {
-    test('signIn signs in successfully', () async {
+    test('signIn signs in successfully once age is verified', () async {
+      SharedPreferences.setMockInitialValues({ageVerifiedPreferenceKey: true});
       when(
         () => mockGoogleSignIn.authenticate(),
       ).thenAnswer((_) async => mockAccount);
@@ -59,6 +61,20 @@ void main() {
       expect(user?.email, 'test@example.com');
       verify(() => mockGoogleSignIn.authenticate()).called(1);
     });
+
+    test(
+      'signIn refuses to collect profile data without age verification',
+      () async {
+        when(
+          () => mockGoogleSignIn.authenticate(),
+        ).thenAnswer((_) async => mockAccount);
+
+        final user = await authService.signIn();
+
+        expect(user, isNull);
+        verifyNever(() => mockGoogleSignIn.authenticate());
+      },
+    );
 
     test('signOut signs out successfully', () async {
       when(() => mockGoogleSignIn.signOut()).thenAnswer((_) async {});
@@ -91,19 +107,37 @@ void main() {
       verifyNever(() => mockGoogleSignIn.attemptLightweightAuthentication());
     });
 
-    test('silentSignInIfOptedIn signs in when auto_sync is enabled', () async {
-      SharedPreferences.setMockInitialValues({'auto_sync': true});
-      when(
-        () => mockGoogleSignIn.attemptLightweightAuthentication(),
-      ).thenAnswer((_) async => mockAccount);
+    test(
+      'silentSignInIfOptedIn signs in when auto_sync is enabled and age is verified',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'auto_sync': true,
+          ageVerifiedPreferenceKey: true,
+        });
+        when(
+          () => mockGoogleSignIn.attemptLightweightAuthentication(),
+        ).thenAnswer((_) async => mockAccount);
 
-      final user = await authService.silentSignInIfOptedIn();
+        final user = await authService.silentSignInIfOptedIn();
 
-      expect(user, mockAccount);
-      verify(
-        () => mockGoogleSignIn.attemptLightweightAuthentication(),
-      ).called(1);
-    });
+        expect(user, mockAccount);
+        verify(
+          () => mockGoogleSignIn.attemptLightweightAuthentication(),
+        ).called(1);
+      },
+    );
+
+    test(
+      'silentSignInIfOptedIn skips sign-in without age verification',
+      () async {
+        SharedPreferences.setMockInitialValues({'auto_sync': true});
+
+        final user = await authService.silentSignInIfOptedIn();
+
+        expect(user, isNull);
+        verifyNever(() => mockGoogleSignIn.attemptLightweightAuthentication());
+      },
+    );
 
     test('onCurrentUserChanged emits user changes', () async {
       expect(
