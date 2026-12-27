@@ -240,23 +240,25 @@ class _TimelineScreenState extends State<TimelineScreen> {
   // --- 1. PLAYFUL TIMELINE ---
   Widget _buildPlayfulTimeline(Brightness brightness, String palette) {
     final lineC = AppTheme.getDottedLineColor(brightness);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return Stack(
       children: [
         Positioned(
           left: 46,
-          top: 0,
-          bottom: 0,
+          // First badge: list top padding (12) + half of the 44dp badge.
+          top: 12 + 22,
+          bottom: bottomInset,
           child: CustomPaint(
             size: const Size(2, double.infinity),
             painter: DottedLinePainter(color: lineC),
           ),
         ),
         ListView.builder(
-          padding: const EdgeInsets.only(
+          padding: EdgeInsets.only(
             left: 24,
             right: 24,
-            bottom: 100,
+            bottom: 24 + bottomInset,
             top: 12,
           ),
           itemCount: _entries.length,
@@ -455,6 +457,7 @@ class _TimelineScreenState extends State<TimelineScreen> {
     final lineC = AppTheme.getDottedLineColor(brightness);
     final headingC = AppTheme.getHeadingColor(brightness);
     final mutedC = AppTheme.getMutedColor(brightness);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     // Group entries by date sections
     final Map<String, List<DiaryEntry>> grouped = {};
@@ -469,22 +472,47 @@ class _TimelineScreenState extends State<TimelineScreen> {
       listItems.addAll(entries);
     });
 
+    final sectionStyle = safeGoogleFont(
+      'Space Mono',
+      fontSize: 12,
+      fontWeight: FontWeight.bold,
+      color: AppTheme.getFaintColor(brightness),
+      letterSpacing: 1,
+    );
+
+    // The rail starts at the first entry badge, below its date section header.
+    final firstSectionPainter = TextPainter(
+      text: TextSpan(
+        text: grouped.keys.first,
+        style: DefaultTextStyle.of(context).style.merge(sectionStyle),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final firstBadgeCenterY =
+        12 + // ListView top padding
+        12 + // Section header top padding
+        firstSectionPainter.height +
+        6 + // Section header bottom padding
+        11 + // Entry card padding
+        19; // Half of the 38dp badge, top-aligned in the card row
+
     return Stack(
       children: [
         Positioned(
           left: 40,
-          top: 0,
-          bottom: 0,
+          top: firstBadgeCenterY,
+          bottom: bottomInset,
           child: CustomPaint(
             size: const Size(2, double.infinity),
             painter: DottedLinePainter(color: lineC),
           ),
         ),
         ListView.builder(
-          padding: const EdgeInsets.only(
+          padding: EdgeInsets.only(
             left: 18,
             right: 18,
-            bottom: 100,
+            bottom: 24 + bottomInset,
             top: 12,
           ),
           itemCount: listItems.length,
@@ -493,16 +521,7 @@ class _TimelineScreenState extends State<TimelineScreen> {
             if (item is String) {
               return Padding(
                 padding: const EdgeInsets.only(left: 30, top: 12, bottom: 6),
-                child: Text(
-                  item,
-                  style: safeGoogleFont(
-                    'Space Mono',
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.getFaintColor(brightness),
-                    letterSpacing: 1,
-                  ),
-                ),
+                child: Text(item, style: sectionStyle),
               );
             }
 
@@ -542,6 +561,7 @@ class _TimelineScreenState extends State<TimelineScreen> {
                       ),
                     ),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         // Left emoji
                         Container(
@@ -619,7 +639,12 @@ class _TimelineScreenState extends State<TimelineScreen> {
   // --- 3. HERO TIMELINE ---
   Widget _buildHeroTimeline(Brightness brightness, String palette) {
     return ListView.builder(
-      padding: const EdgeInsets.only(left: 22, right: 22, bottom: 100, top: 12),
+      padding: EdgeInsets.only(
+        left: 22,
+        right: 22,
+        bottom: 24 + MediaQuery.paddingOf(context).bottom,
+        top: 12,
+      ),
       itemCount: _entries.length,
       itemBuilder: (context, index) {
         final entry = _entries[index];
@@ -904,7 +929,12 @@ class _TimelineScreenState extends State<TimelineScreen> {
     }
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(left: 18, right: 18, bottom: 100, top: 12),
+      padding: EdgeInsets.only(
+        left: 18,
+        right: 18,
+        bottom: 24 + MediaQuery.paddingOf(context).bottom,
+        top: 12,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1300,7 +1330,11 @@ class DottedLinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant DottedLinePainter oldDelegate) {
+    return oldDelegate.color != color ||
+        oldDelegate.strokeWidth != strokeWidth ||
+        oldDelegate.gap != gap;
+  }
 }
 
 class DiagonalStripesPainter extends CustomPainter {

@@ -169,9 +169,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 child: widget.isLoading
                     ? const AnalyticsScreenSkeleton()
                     : ListView(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 8,
+                        padding: EdgeInsets.fromLTRB(
+                          20,
+                          8,
+                          20,
+                          24 + MediaQuery.paddingOf(context).bottom,
                         ),
                         children: [
                           _buildRangeSelector(brightness, palette),
@@ -221,7 +223,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                           _buildSectionHeader('Insight', brightness),
                           const SizedBox(height: 6),
                           _buildInsightCard(brightness, palette, insight),
-                          const SizedBox(height: 16),
                         ],
                       ),
               ),

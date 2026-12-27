@@ -183,7 +183,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
                               // Lifts the empty state clear of the floating tab
                               // bar that DiaryApp overlays on the body.
                               child: Padding(
-                                padding: const EdgeInsets.only(bottom: 100),
+                                padding: EdgeInsets.only(
+                                  bottom:
+                                      24 + MediaQuery.paddingOf(context).bottom,
+                                ),
                                 child: _buildEmptyDayState(
                                   headingColor,
                                   bodyColor,
@@ -192,11 +195,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
                             )
                           else
                             SliverPadding(
-                              padding: const EdgeInsets.fromLTRB(
+                              padding: EdgeInsets.fromLTRB(
                                 24,
                                 4,
                                 24,
-                                100,
+                                24 + MediaQuery.paddingOf(context).bottom,
                               ),
                               sliver: SliverList.builder(
                                 itemCount: _filteredEntries.length,
