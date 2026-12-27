@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.4](https://github.com/Shir0o/diary/compare/v0.9.3...v0.9.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **privacy:** wipe leftover db copies on delete and remove debug script ([#147](https://github.com/Shir0o/diary/issues/147)) ([e007510](https://github.com/Shir0o/diary/commit/e007510b4e7501ecb48f15961ecec900a1b3c349))
+
 ## [0.9.3](https://github.com/Shir0o/diary/compare/v0.9.2...v0.9.3) (2026-12-26)
 
 
