@@ -1,0 +1,41 @@
+# Write an entry, reopen it, then lock the diary and unlock it.
+appId: com.shir0o.diary
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "(Enter your age|Enter your name.*)"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Enter your age"
+    commands:
+      - tapOn: "Enter your age"
+      - inputText: "30"
+      - hideKeyboard
+      - tapOn: "Continue"
+- scrollUntilVisible:
+    element: "Enter your name.*"
+    direction: DOWN
+- tapOn: "Enter your name.*"
+- inputText: "Alex Sample"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Get Started"
+    direction: DOWN
+- tapOn: "Get Started"
+
+# Write an entry.
+- tapOn: "Write First Entry"
+- tapOn: "Write your heart out.*"
+- inputText: "Sample entry"
+- tapOn: "Save"
+
+- extendedWaitUntil:
+    visible: ".*Sample entry.*"
+    timeout: 20000
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: ".*Sample entry.*"
+    timeout: 60000

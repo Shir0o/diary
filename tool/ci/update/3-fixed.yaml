@@ -1,0 +1,22 @@
+appId: com.shir0o.diary
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "(Enter your age|.*Sample entry.*)"
+    timeout: 60000
+- takeScreenshot: after-update
+- runFlow:
+    when:
+      visible: "Enter your age"
+    commands:
+      - tapOn: "Enter your age"
+      - inputText: "30"
+      - hideKeyboard
+      - tapOn: "Continue"
+- extendedWaitUntil:
+    visible: ".*Sample entry.*"
+    timeout: 30000
+- tapOn: ".*Sample entry.*"
+- extendedWaitUntil:
+    visible: ".*Sample entry.*"
+    timeout: 20000

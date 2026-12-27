@@ -1,0 +1,6 @@
+appId: com.shir0o.diary
+---
+- launchApp
+- extendedWaitUntil:
+    visible: ".*open your diary right now.*"
+    timeout: 60000
