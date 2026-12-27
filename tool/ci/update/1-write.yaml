@@ -4,7 +4,7 @@ appId: com.shir0o.diary
 - launchApp:
     clearState: true
 - extendedWaitUntil:
-    visible: "(Enter your age|WHAT IS YOUR NAME.*)"
+    visible: "(Enter your age|A diary you.*)"
     timeout: 60000
 - runFlow:
     when:
