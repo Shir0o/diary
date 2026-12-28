@@ -232,7 +232,8 @@ class _DiaryAppState extends State<DiaryApp> with WidgetsBindingObserver {
 
         bool isOnboardingDone = true;
         try {
-          isOnboardingDone = themeService.onboardingCompleted;
+          isOnboardingDone =
+              themeService.onboardingCompleted && themeService.ageVerified;
         } catch (_) {}
 
         return MaterialApp(
