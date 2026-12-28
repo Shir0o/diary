@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/Shir0o/diary/compare/v0.10.2...v0.11.0) (2026-12-28)
+
+
+### Features
+
+* **privacy:** add private rights channel and iOS backup exclusions (closes [#156](https://github.com/Shir0o/diary/issues/156)) ([#158](https://github.com/Shir0o/diary/issues/158)) ([0961d36](https://github.com/Shir0o/diary/commit/0961d360729669c425f28b98a4142c84d31256f6))
+
 ## [0.10.2](https://github.com/Shir0o/diary/compare/v0.10.1...v0.10.2) (2026-12-28)
 
 
