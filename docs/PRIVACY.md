@@ -1,6 +1,6 @@
 # Diary Privacy Policy and Notice at Collection
 
-**Last updated:** December 27, 2026
+**Last updated:** December 28, 2026
 
 Diary is a personal journaling app that keeps your entries on your device by
 default. This policy explains what data the app handles, why, how long it is
@@ -61,11 +61,55 @@ this full Privacy Policy.
 
 **How to exercise your rights**
 
-You can export all entries and delete all local and Google Drive data from
-Settings. For other requests or questions, open an issue at
-https://github.com/Shir0o/diary/issues (see `SECURITY.md` for sensitive
-reports). We do not sell personal information and do not use third-party
-advertising or analytics trackers.
+You can export all entries, correct your display name and entries, and delete
+all local and Google Drive data from Settings.
+
+For other requests or questions, email the maintainer at
+**yilongwang05@gmail.com** with "Diary privacy request" in the subject line.
+This is a private channel; please do not include diary entries or other
+sensitive content in your message. Issues at
+https://github.com/Shir0o/diary/issues are public, so do not use them for
+sensitive requests or personal information. See `SECURITY.md` for GitHub's
+private vulnerability reporting for security issues. We do not sell personal
+information and do not use third-party advertising or analytics trackers.
+
+If you are a California resident, you have the right to:
+
+- **Know and access** the categories and specific pieces of personal
+  information we have collected, their sources, purposes, and the categories
+  of recipients we disclose them to.
+- **Delete** personal information we hold about you (most of it is on your
+  device; delete all data in Settings).
+- **Correct** inaccurate personal information (edit entries or change your
+  display name in Settings).
+- **Portability** — export a copy of your data (Settings → Privacy & data →
+  Export data).
+- **Opt out of the sale or sharing** of personal information and **limit the
+  use and disclosure of sensitive personal information**. Diary does not sell
+  or share personal information, does not use sensitive personal information
+  to infer characteristics, and has no third-party advertising, analytics, or
+  cross-site trackers. Because no sale, sharing, or such use occurs, no
+  opt-out or limit request is needed, though you may still submit one.
+- **Non-discrimination** — we will not deny you service, charge you a
+  different price, or provide a different level or quality of service for
+  exercising your privacy rights.
+- Use an **authorized agent** to submit a request on your behalf; we may ask
+  for written proof of authorization.
+
+**Verification and response timing:** Diary has no account and the developer
+operates no server that stores your information, so most requests are
+fulfilled on your device through the export and delete tools in Settings. For
+requests sent by email, we may ask for the information needed to confirm your
+identity or authority (for example, confirmation that you control the email
+address you wrote from) before acting. We will acknowledge your request within
+10 business days and respond within 45 calendar days of receiving it; we may
+extend that period once by up to 45 additional days and will tell you if we
+do.
+
+**California Shine the Light:** California residents may request information
+about personal information disclosed to third parties for direct marketing.
+Diary does not disclose personal information to third parties for direct
+marketing.
 
 ## What the app stores locally
 
@@ -92,9 +136,12 @@ lock and the operating system's secure storage. While the lock is on, Android
 also blocks screenshots, screen recording and casting of the app.
 
 On Android, the local database, `entry_images` folder, and app preferences are
-excluded from cloud backup and device transfer. On iOS, the database and
-`entry_images` folder are excluded from device backups (iCloud and computer
-backups).
+excluded from cloud backup and device transfer. On iOS, the database,
+`entry_images` folder, and app preferences (including your display name and
+deleted-entry IDs) are excluded from device backups (iCloud and computer
+backups). The database key and backup key are stored in the iOS Keychain with
+this-device-only Keychain accessibility, so they do not migrate to a new device
+and are not included in backups.
 
 ## Encrypted Drive backup
 

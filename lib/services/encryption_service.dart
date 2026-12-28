@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -28,7 +30,13 @@ class KeyLostException implements Exception {
 /// Generates and stores the app's 256-bit encryption key in platform secure
 /// storage (Android Keystore / iOS Keychain).
 class EncryptionKeyService {
-  static const String storageKey = 'diary_encryption_key';
+  /// Keychain items are written under a separate account name with the
+  /// this-device-only accessibility configured on [defaultStorage]. Existing
+  /// installs may still have an item under [legacyStorageKey] (the old default
+  /// `WhenUnlocked` accessibility, which device backups could restore on a new
+  /// device); [readMigratingToDeviceOnly] moves it safely.
+  static const String storageKey = 'diary_encryption_key_device_only';
+  static const String legacyStorageKey = 'diary_encryption_key';
 
   /// flutter_secure_storage 11.2.0 wipes data on Keystore errors unless told
   /// not to:
@@ -40,10 +48,15 @@ class EncryptionKeyService {
   ///   one, so the next read returns null.
   /// Diary has used the default algorithms since the plugin was added, so it
   /// never needs an algorithm migration. Both are off; errors surface instead.
+  /// On iOS the Keychain item is device-only, so iCloud and computer backups
+  /// cannot restore the database key (or backup key) on another device.
   static const FlutterSecureStorage defaultStorage = FlutterSecureStorage(
     aOptions: AndroidOptions(
       resetOnError: false,
       migrateOnAlgorithmChange: false,
+    ),
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.unlocked_this_device,
     ),
   );
 
@@ -105,13 +118,64 @@ class EncryptionKeyService {
 
   Future<String?> _read() async {
     try {
-      return await _storage.read(key: storageKey);
+      return await readMigratingToDeviceOnly(
+        _storage,
+        key: storageKey,
+        legacyKey: legacyStorageKey,
+      );
     } catch (e) {
       throw KeyUnavailableException(e);
     }
   }
 
-  Future<void> deleteKey() => _storage.delete(key: storageKey);
+  Future<void> deleteKey() async {
+    await _storage.delete(key: storageKey);
+    await _storage.delete(key: legacyStorageKey);
+  }
+}
+
+/// Reads [key], moving a value stored under [legacyKey] to the new
+/// this-device-only item without orphaning an encrypted database.
+///
+/// The new item is written and read back first; only after it matches is the
+/// legacy item deleted. If writing fails, the legacy value is still returned
+/// and stays in place for a later retry.
+Future<String?> readMigratingToDeviceOnly(
+  FlutterSecureStorage storage, {
+  required String key,
+  required String legacyKey,
+}) async {
+  final current = await storage.read(key: key);
+  if (current != null && current.isNotEmpty) {
+    await deleteSecureStorageKeyBestEffort(storage, legacyKey);
+    return current;
+  }
+  final legacy = await storage.read(key: legacyKey);
+  if (legacy == null || legacy.isEmpty) return current;
+  try {
+    await storage.write(key: key, value: legacy);
+    final stored = await storage.read(key: key);
+    if (stored == legacy) {
+      await deleteSecureStorageKeyBestEffort(storage, legacyKey);
+    } else {
+      await deleteSecureStorageKeyBestEffort(storage, key);
+    }
+  } catch (error) {
+    debugPrint('Could not migrate secure storage item: $error');
+  }
+  return legacy;
+}
+
+/// Deletes a secure-storage item without failing the caller on error.
+Future<void> deleteSecureStorageKeyBestEffort(
+  FlutterSecureStorage storage,
+  String key,
+) async {
+  try {
+    await storage.delete(key: key);
+  } catch (error) {
+    debugPrint('Could not delete legacy secure storage item: $error');
+  }
 }
 
 /// The v0.5.0 (v1) Drive backup envelope: AES-256-GCM with the device key.

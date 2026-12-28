@@ -59,6 +59,105 @@ void main() {
       );
     });
 
+    test('default storage keeps iOS keys out of device backups', () {
+      final options = EncryptionKeyService.defaultStorage.iOptions.toMap();
+
+      expect(options['accessibility'], 'unlocked_this_device');
+      expect(options['synchronizable'], 'false');
+    });
+
+    test('migrates a legacy key to this-device-only storage safely', () async {
+      final storage = MockSecureStorage();
+      final values = <String, String>{
+        EncryptionKeyService.legacyStorageKey: 'legacy-key',
+      };
+      when(() => storage.read(key: any(named: 'key'))).thenAnswer(
+        (invocation) async => values[invocation.namedArguments[#key] as String],
+      );
+      when(
+        () => storage.write(
+          key: any(named: 'key'),
+          value: any(named: 'value'),
+        ),
+      ).thenAnswer((invocation) async {
+        values[invocation.namedArguments[#key] as String] =
+            invocation.namedArguments[#value] as String;
+      });
+      when(() => storage.delete(key: any(named: 'key'))).thenAnswer((
+        invocation,
+      ) async {
+        values.remove(invocation.namedArguments[#key] as String);
+      });
+
+      final key = await EncryptionKeyService(
+        storage: storage,
+      ).getOrCreateKey(encryptedDatabaseExists: true);
+
+      expect(key, 'legacy-key');
+      expect(values[EncryptionKeyService.storageKey], 'legacy-key');
+      expect(
+        values.containsKey(EncryptionKeyService.legacyStorageKey),
+        isFalse,
+      );
+    });
+
+    test('a failed migration keeps the legacy key usable', () async {
+      final storage = MockSecureStorage();
+      when(
+        () => storage.read(key: EncryptionKeyService.storageKey),
+      ).thenAnswer((_) async => null);
+      when(
+        () => storage.read(key: EncryptionKeyService.legacyStorageKey),
+      ).thenAnswer((_) async => 'legacy-key');
+      when(
+        () => storage.write(
+          key: any(named: 'key'),
+          value: any(named: 'value'),
+        ),
+      ).thenThrow(PlatformException(code: 'keychain'));
+
+      final key = await EncryptionKeyService(
+        storage: storage,
+      ).getOrCreateKey(encryptedDatabaseExists: true);
+
+      expect(key, 'legacy-key');
+      verifyNever(
+        () => storage.delete(key: EncryptionKeyService.legacyStorageKey),
+      );
+    });
+
+    test('a mismatched migration read-back keeps the legacy key', () async {
+      final storage = MockSecureStorage();
+      var primaryReads = 0;
+      when(
+        () => storage.read(key: EncryptionKeyService.storageKey),
+      ).thenAnswer((_) async => primaryReads++ == 0 ? null : 'corrupt');
+      when(
+        () => storage.read(key: EncryptionKeyService.legacyStorageKey),
+      ).thenAnswer((_) async => 'legacy-key');
+      when(
+        () => storage.write(
+          key: any(named: 'key'),
+          value: any(named: 'value'),
+        ),
+      ).thenAnswer((_) async {});
+      when(
+        () => storage.delete(key: any(named: 'key')),
+      ).thenAnswer((_) async {});
+
+      final key = await EncryptionKeyService(
+        storage: storage,
+      ).getOrCreateKey(encryptedDatabaseExists: true);
+
+      expect(key, 'legacy-key');
+      verify(
+        () => storage.delete(key: EncryptionKeyService.storageKey),
+      ).called(1);
+      verifyNever(
+        () => storage.delete(key: EncryptionKeyService.legacyStorageKey),
+      );
+    });
+
     test('resetStorage clears storage through a resetting instance', () async {
       final options = EncryptionKeyService.resettingStorage.aOptions.toMap();
       expect(options['resetOnError'], 'true');

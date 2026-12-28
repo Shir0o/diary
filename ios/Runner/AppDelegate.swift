@@ -9,6 +9,7 @@ import UIKit
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     excludeDocumentsFromBackup()
+    excludePreferencesFromBackup()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -27,6 +28,32 @@ import UIKit
       try mutableURL.setResourceValues(resourceValues)
     } catch {
       NSLog("Could not exclude Documents from backups: \(error)")
+    }
+  }
+
+  /// Keeps app preferences (display name, purged entry ids) out of iCloud
+  /// and computer backups, matching Android's data extraction rules.
+  private func excludePreferencesFromBackup() {
+    guard let libraryURL = FileManager.default.urls(
+      for: .libraryDirectory,
+      in: .userDomainMask
+    ).first else { return }
+
+    let preferencesURL = libraryURL.appendingPathComponent(
+      "Preferences",
+      isDirectory: true
+    )
+    do {
+      try FileManager.default.createDirectory(
+        at: preferencesURL,
+        withIntermediateDirectories: true
+      )
+      var resourceValues = URLResourceValues()
+      resourceValues.isExcludedFromBackup = true
+      var mutableURL = preferencesURL
+      try mutableURL.setResourceValues(resourceValues)
+    } catch {
+      NSLog("Could not exclude Preferences from backups: \(error)")
     }
   }
 

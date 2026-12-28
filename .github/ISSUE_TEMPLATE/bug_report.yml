@@ -6,7 +6,7 @@ body:
     id: summary
     attributes:
       label: Summary
-      description: A clear, concise description of the bug.
+      description: A clear, concise description of the bug. Issues are public: do not include diary entries, your display name, email addresses, or locations.
     validations:
       required: true
   - type: textarea
@@ -57,5 +57,5 @@ body:
     id: logs
     attributes:
       label: Logs / screenshots
-      description: Paste relevant logs, stack traces, or screenshots.
+      description: Paste relevant logs, stack traces, or screenshots after removing or redacting personal information (diary entries, display name, email addresses, locations). Issues are public.
       render: shell

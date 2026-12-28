@@ -6,7 +6,10 @@ import 'encryption_service.dart';
 /// Keeps the backup data key, and its wrapped forms, in platform secure
 /// storage after setup or restore. The passphrase is never stored.
 class BackupKeyStore {
-  static const String storageKey = 'diary_backup_key';
+  /// See [EncryptionKeyService.storageKey]: new items use this-device-only
+  /// Keychain accessibility; [legacyStorageKey] holds pre-migration items.
+  static const String storageKey = 'diary_backup_key_device_only';
+  static const String legacyStorageKey = 'diary_backup_key';
 
   final FlutterSecureStorage _storage;
 
@@ -20,7 +23,11 @@ class BackupKeyStore {
   Future<BackupKeyMaterial?> read() async {
     final String? value;
     try {
-      value = await _storage.read(key: storageKey);
+      value = await readMigratingToDeviceOnly(
+        _storage,
+        key: storageKey,
+        legacyKey: legacyStorageKey,
+      );
     } catch (e) {
       throw KeyUnavailableException(e);
     }
@@ -36,6 +43,7 @@ class BackupKeyStore {
       if (await _storage.read(key: storageKey) != value) {
         throw const KeyUnavailableException('Backup key read-back mismatch.');
       }
+      await deleteSecureStorageKeyBestEffort(_storage, legacyStorageKey);
     } on KeyUnavailableException {
       rethrow;
     } catch (e) {
@@ -46,6 +54,7 @@ class BackupKeyStore {
   Future<void> delete() async {
     try {
       await _storage.delete(key: storageKey);
+      await _storage.delete(key: legacyStorageKey);
     } catch (e) {
       throw KeyUnavailableException(e);
     }
