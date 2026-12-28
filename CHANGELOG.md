@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2](https://github.com/Shir0o/diary/compare/v0.10.1...v0.10.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **privacy:** gate home on ageVerified, sweep temp files, pin Maestro ([#155](https://github.com/Shir0o/diary/issues/155)) ([de10a04](https://github.com/Shir0o/diary/commit/de10a04339f4fddf5b45ba0d91caf08e9a2c7e9e))
+
 ## [0.10.1](https://github.com/Shir0o/diary/compare/v0.10.0...v0.10.1) (2026-12-27)
 
 
