@@ -136,6 +136,7 @@ class DataRightsService {
     await store.deleteAllEntries();
     await _deleteDatabaseLeftovers();
     await _deleteAttachmentDirectoryContents();
+    await _deleteTemporaryFileLeftovers();
 
     final prefs = await SharedPreferences.getInstance();
     for (final key in {
@@ -171,6 +172,48 @@ class DataRightsService {
       }
     } catch (_) {
       // The databases directory is unavailable in some environments.
+    }
+  }
+
+  Future<void> _deleteTemporaryFileLeftovers() async {
+    final directories = <Directory>[];
+    try {
+      directories.add(await getTemporaryDirectory());
+    } catch (_) {
+      // The temporary directory is unavailable in some environments.
+    }
+    try {
+      final exportDirectory = await _exportDirectory();
+      if (!directories.any((dir) => p.equals(dir.path, exportDirectory.path))) {
+        directories.add(exportDirectory);
+      }
+    } catch (_) {
+      // The export directory is unavailable in some environments.
+    }
+    for (final directory in directories) {
+      try {
+        if (!await directory.exists()) continue;
+        await for (final entity in directory.list(followLinks: false)) {
+          if (entity is! File) continue;
+          final name = p.basename(entity.path);
+          final isExport =
+              name.startsWith('diary_export_') && name.endsWith('.zip');
+          final isTempImport =
+              name.startsWith('temp_import') &&
+              (name.endsWith('.db') ||
+                  name.endsWith('.db-wal') ||
+                  name.endsWith('.db-shm') ||
+                  name.endsWith('.db-journal'));
+          if (!isExport && !isTempImport) continue;
+          try {
+            await entity.delete();
+          } catch (_) {
+            // Best-effort cleanup of temporary personal data.
+          }
+        }
+      } catch (_) {
+        // Best-effort sweep of the temporary directory.
+      }
     }
   }
 

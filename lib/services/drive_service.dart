@@ -150,6 +150,7 @@ class DriveService {
   static const _appDataFolder = 'appDataFolder';
   static const _mimeType = 'application/octet-stream';
   static const _uploadFields = 'id,version,modifiedTime,md5Checksum';
+  static int _tempImportCounter = 0;
 
   /// Backup files this device created, so a duplicate left by two devices
   /// setting up at once can be cleaned up by the device that made it.
@@ -739,7 +740,11 @@ class DriveService {
     DiaryEntryStore entryStore,
   ) async {
     final tempDir = await _legacyTempDirectory();
-    final tempPath = p.join(tempDir, 'temp_import.db');
+    final tempPath = p.join(
+      tempDir,
+      'temp_import_${pid}_${DateTime.now().microsecondsSinceEpoch}_'
+      '${_tempImportCounter++}.db',
+    );
     Future<void> cleanTempFiles() async {
       for (final suffix in ['', '-wal', '-shm', '-journal']) {
         try {
