@@ -8,7 +8,7 @@ void main() {
   ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
 
   test('policy keeps the same Last updated date as the in-app policy', () {
-    expect(policy, contains('**Last updated:** December 27, 2026'));
+    expect(policy, contains('**Last updated:** December 28, 2026'));
   });
 
   test('policy discloses older Drive backups and Replace cloud backup', () {
@@ -41,4 +41,29 @@ void main() {
     expect(policy, contains('neutral age screen on first launch'));
     expect(policy, contains('users under 13 cannot continue'));
   });
+
+  test('policy names a private rights channel and CPRA/CalOPPA rights', () {
+    expect(policy, contains('yilongwang05@gmail.com'));
+    expect(policy, contains('private channel'));
+    expect(policy, contains('**Know and access**'));
+    expect(policy, contains('**Correct**'));
+    expect(policy, contains('**Opt out of the sale or sharing**'));
+    expect(policy, contains('limit the use and disclosure of sensitive'));
+    expect(policy, contains('**Non-discrimination**'));
+    expect(policy, contains('**authorized agent**'));
+    expect(policy, contains('10 business days'));
+    expect(policy, contains('45 calendar days'));
+    expect(policy, contains('45 additional days'));
+    expect(policy, contains('California Shine the Light'));
+  });
+
+  test(
+    'policy states iOS preferences and Keychain keys are excluded from backups',
+    () {
+      expect(policy, contains('app preferences'));
+      expect(policy, contains('including your display name'));
+      expect(policy, contains('this-device-only'));
+      expect(policy, contains('Keychain accessibility'));
+    },
+  );
 }

@@ -80,7 +80,7 @@ void main() {
     testWidgets('Privacy Policy screen renders policy and notice sections', (
       WidgetTester tester,
     ) async {
-      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.physicalSize = const Size(800, 6000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
 
@@ -97,7 +97,7 @@ void main() {
       expect(find.text('Requests that can leave your device'), findsOneWidget);
       expect(find.text('Encrypted Drive backup'), findsOneWidget);
       expect(find.text('Retention and your rights'), findsOneWidget);
-      expect(find.textContaining('December 27, 2026'), findsOneWidget);
+      expect(find.textContaining('December 28, 2026'), findsOneWidget);
       expect(find.textContaining('SQLCipher'), findsOneWidget);
       expect(
         find.textContaining('stores the database unencrypted for that session'),
@@ -150,6 +150,18 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('Your privacy rights'), findsOneWidget);
+      expect(find.textContaining('yilongwang05@gmail.com'), findsOneWidget);
+      expect(find.textContaining('private channel'), findsOneWidget);
+      expect(find.textContaining('authorized agent'), findsOneWidget);
+      expect(find.textContaining('10 business days'), findsOneWidget);
+      expect(find.textContaining('45 calendar days'), findsOneWidget);
+      expect(find.textContaining('Shine the Light'), findsOneWidget);
+      expect(
+        find.textContaining('including display name and deleted-entry IDs'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('this-device-only'), findsOneWidget);
     });
   });
 }

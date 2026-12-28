@@ -22,4 +22,15 @@ void main() {
     expect(launchIndex, greaterThanOrEqualTo(0));
     expect(excludeIndex, greaterThan(launchIndex));
   });
+
+  test('AppDelegate excludes the preferences plist from device backups', () {
+    expect(appDelegate, contains('excludePreferencesFromBackup()'));
+    expect(appDelegate, contains('.libraryDirectory'));
+    expect(appDelegate, contains('Preferences'));
+    expect(appDelegate, contains('isExcludedFromBackup = true'));
+    final launchIndex = appDelegate.indexOf('didFinishLaunchingWithOptions');
+    final excludeIndex = appDelegate.indexOf('excludePreferencesFromBackup()');
+    expect(launchIndex, greaterThanOrEqualTo(0));
+    expect(excludeIndex, greaterThan(launchIndex));
+  });
 }
