@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/Shir0o/diary/compare/v0.11.0...v0.11.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ui:** align settings dropdown labels and unify typography ([#161](https://github.com/Shir0o/diary/issues/161)) ([67f0fce](https://github.com/Shir0o/diary/commit/67f0fcee6915e31308aca2fb3800bf29c4c1e508))
+
 ## [0.11.0](https://github.com/Shir0o/diary/compare/v0.10.2...v0.11.0) (2026-12-28)
 
 
