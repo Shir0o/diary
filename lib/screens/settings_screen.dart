@@ -298,13 +298,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                       onPressed: widget.onBackPressed,
                     ),
                     const SizedBox(width: 14),
-                    Text(
-                      'Settings',
-                      style: safeGoogleFont(
-                        'Quicksand',
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: headingColor,
+                    Expanded(
+                      child: Text(
+                        'Settings',
+                        style: safeGoogleFont(
+                          'Quicksand',
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                          color: headingColor,
+                        ),
                       ),
                     ),
                   ],
@@ -402,6 +404,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                     _safeThemeMode(),
                                   ),
                                   items: ThemeModeOption.values,
+                                  labelBuilder: (option) => option.label,
                                   onChanged: (ThemeModeOption? newValue) {
                                     if (newValue != null) {
                                       widget.themeService.setThemeMode(
@@ -529,65 +532,47 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Widget _buildRetentionPeriodItem(Brightness brightness, String palette) {
-    final headingColor = AppTheme.getHeadingColor(brightness);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          Icon(
-            Icons.timer_outlined,
-            color: AppTheme.getMutedColor(brightness),
-            size: 22,
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Text(
-              'Retention Period',
-              style: safeGoogleFont(
-                'Quicksand',
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: headingColor,
-              ),
-            ),
-          ),
-          DropdownButtonHideUnderline(
-            child: DropdownButton<int>(
-              value: _trashRetentionDays,
-              onChanged: (int? newValue) async {
-                if (newValue != null) {
-                  final prefs = await SharedPreferences.getInstance();
-                  await prefs.setInt('trash_retention_days', newValue);
-                  setState(() {
-                    _trashRetentionDays = newValue;
-                  });
-                  widget.onSyncCompleted?.call();
-                }
-              },
-              icon: Icon(Icons.arrow_drop_down, color: headingColor),
-              dropdownColor: AppTheme.getCardBackground(brightness, palette),
-              items: const [
-                DropdownMenuItem<int>(value: 7, child: Text('7 days')),
-                DropdownMenuItem<int>(value: 30, child: Text('30 days')),
-                DropdownMenuItem<int>(value: 90, child: Text('90 days')),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return _buildDropdownItem<int>(
+      brightness,
+      palette,
+      icon: Icons.timer_outlined,
+      title: 'Retention Period',
+      value: _trashRetentionDays,
+      items: const [7, 30, 90],
+      labelBuilder: (days) => '$days days',
+      onChanged: (int? newValue) async {
+        if (newValue != null) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setInt('trash_retention_days', newValue);
+          setState(() {
+            _trashRetentionDays = newValue;
+          });
+          widget.onSyncCompleted?.call();
+        }
+      },
     );
   }
 
-  Widget _buildDropdownItem(
+  Widget _buildDropdownItem<T>(
     Brightness brightness,
     String palette, {
     required IconData icon,
     required String title,
-    required ThemeModeOption value,
-    required List<ThemeModeOption> items,
-    required ValueChanged<ThemeModeOption?> onChanged,
+    required T value,
+    required List<T> items,
+    required String Function(T) labelBuilder,
+    required ValueChanged<T?> onChanged,
   }) {
     final headingColor = AppTheme.getHeadingColor(brightness);
+    final compact =
+        MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(14) > 18;
+    final valueStyle = safeGoogleFont(
+      'Quicksand',
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
+      color: headingColor,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
@@ -605,26 +590,48 @@ class _SettingsScreenState extends State<SettingsScreen>
               ),
             ),
           ),
-          DropdownButtonHideUnderline(
-            child: DropdownButton<ThemeModeOption>(
-              value: value,
-              onChanged: onChanged,
-              icon: Icon(Icons.arrow_drop_down, color: headingColor),
-              dropdownColor: AppTheme.getCardBackground(brightness, palette),
-              items: items.map((option) {
-                return DropdownMenuItem<ThemeModeOption>(
-                  value: option,
-                  child: Text(
-                    option.label,
-                    style: safeGoogleFont(
-                      'Quicksand',
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: headingColor,
-                    ),
+          const SizedBox(width: 12),
+          Flexible(
+            flex: compact ? 1 : 0,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<T>(
+                  value: value,
+                  isExpanded: compact,
+                  alignment: AlignmentDirectional.centerEnd,
+                  selectedItemBuilder: (context) => items
+                      .map(
+                        (item) => Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: Text(
+                            labelBuilder(item),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: valueStyle,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: onChanged,
+                  icon: Icon(Icons.arrow_drop_down, color: headingColor),
+                  dropdownColor: AppTheme.getCardBackground(
+                    brightness,
+                    palette,
                   ),
-                );
-              }).toList(),
+                  items: items.map((item) {
+                    return DropdownMenuItem<T>(
+                      value: item,
+                      child: Text(
+                        labelBuilder(item),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: valueStyle,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
             ),
           ),
         ],
