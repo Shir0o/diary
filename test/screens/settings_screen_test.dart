@@ -582,4 +582,59 @@ void main() {
 
     expect(changes, [true]);
   });
+
+  testWidgets(
+    'dropdowns align labels to the trailing icon and share typography',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.6)),
+            child: child!,
+          ),
+          home: SettingsScreen(
+            onBackPressed: () {},
+            authService: authService,
+            securityService: mockSecurityService,
+            themeService: mockThemeService,
+            entryStore: mockEntryStore,
+            dataRightsService: mockDataRightsService,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+
+      final themeDropdown = tester.widget<DropdownButton<ThemeModeOption>>(
+        find.byType(DropdownButton<ThemeModeOption>),
+      );
+      expect(themeDropdown.alignment, AlignmentDirectional.centerEnd);
+      expect(themeDropdown.value, ThemeModeOption.system);
+      expect(find.text('System Default'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.byType(DropdownButton<int>),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final retentionDropdown = tester.widget<DropdownButton<int>>(
+        find.byType(DropdownButton<int>),
+      );
+      expect(retentionDropdown.alignment, AlignmentDirectional.centerEnd);
+
+      final retentionText = tester.widget<Text>(find.text('30 days').first);
+      expect(retentionText.style!.fontWeight, FontWeight.w600);
+      expect(retentionText.style!.fontSize, 14);
+    },
+  );
 }
