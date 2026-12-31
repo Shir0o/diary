@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.2](https://github.com/Shir0o/diary/compare/v0.11.1...v0.11.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **privacy:** guard Nominatim lookups and normalize trash cutoff UTC ([#163](https://github.com/Shir0o/diary/issues/163)) ([eb266c0](https://github.com/Shir0o/diary/commit/eb266c0ac1a7524f7b89218edba3ef4c648d7fea))
+
 ## [0.11.1](https://github.com/Shir0o/diary/compare/v0.11.0...v0.11.1) (2026-12-30)
 
 
