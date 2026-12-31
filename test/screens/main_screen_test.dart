@@ -121,15 +121,18 @@ void main() {
     );
   }
 
-  Future<void> scrollDrawerTo(WidgetTester tester, String label) =>
-      tester.scrollUntilVisible(
-        find.text(label),
-        100,
-        scrollable: find.descendant(
-          of: find.byType(NavigationDrawer),
-          matching: find.byType(Scrollable),
-        ),
-      );
+  Future<void> scrollDrawerTo(WidgetTester tester, String label) async {
+    await tester.scrollUntilVisible(
+      find.text(label),
+      100,
+      scrollable: find.descendant(
+        of: find.byType(NavigationDrawer),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.ensureVisible(find.text(label));
+    await tester.pumpAndSettle();
+  }
 
   testWidgets('drawer navigates to Media and back to Written', (tester) async {
     await tester.pumpWidget(createApp());
@@ -187,7 +190,9 @@ void main() {
     expect(find.text('Coffee Break'), findsOneWidget);
 
     // Search covers both, and opens a recording to listen, not to edit.
-    await tester.tap(find.bySemanticsLabel('Search entries'));
+    await tester.tap(find.text('🎧'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search entries'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'mercado');
     await tester.pumpAndSettle();

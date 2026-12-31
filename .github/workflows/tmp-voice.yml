@@ -30,5 +30,3 @@ jobs:
         if: always()
         run: |
           awk -F: '/^SF/{f=$2} /^LF/{lf=$2} /^LH/{print f, $2"/"lf}' coverage/lcov.info | grep -E "voice|recording|speak|main.dart|new_entry|data_rights|sqlite|diary_entry|entry_detail"
-  core:
-    uses: ./.github/workflows/core-check.yml
