@@ -6,6 +6,9 @@ class DiaryEntry {
   final String mood;
   final String? location;
   final List<String> imageUrls;
+
+  /// Paths of voice recordings on this device.
+  final List<String> recordings;
   final List<String> tags;
   final bool isArchived;
   final bool isDeleted;
@@ -19,6 +22,7 @@ class DiaryEntry {
     required this.mood,
     this.location,
     this.imageUrls = const [],
+    this.recordings = const [],
     this.tags = const [],
     this.isArchived = false,
     this.isDeleted = false,
@@ -33,6 +37,7 @@ class DiaryEntry {
     String? mood,
     String? location,
     List<String>? imageUrls,
+    List<String>? recordings,
     List<String>? tags,
     bool? isArchived,
     bool? isDeleted,
@@ -46,6 +51,7 @@ class DiaryEntry {
       mood: mood ?? this.mood,
       location: location ?? this.location,
       imageUrls: imageUrls ?? this.imageUrls,
+      recordings: recordings ?? this.recordings,
       tags: tags ?? this.tags,
       isArchived: isArchived ?? this.isArchived,
       isDeleted: isDeleted ?? this.isDeleted,
@@ -62,6 +68,7 @@ class DiaryEntry {
       'mood': mood,
       'location': location,
       'imageUrls': imageUrls,
+      'recordings': recordings,
       'tags': tags,
       'isArchived': isArchived,
       'isDeleted': isDeleted,
@@ -79,6 +86,11 @@ class DiaryEntry {
       location: json['location'] as String?,
       imageUrls:
           (json['imageUrls'] as List<dynamic>?)
+              ?.map((e) => e as String)
+              .toList() ??
+          [],
+      recordings:
+          (json['recordings'] as List<dynamic>?)
               ?.map((e) => e as String)
               .toList() ??
           [],

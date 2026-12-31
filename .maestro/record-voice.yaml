@@ -1,0 +1,48 @@
+# Record a voice note, save it with an entry, and play it back.
+appId: com.shir0o.diary
+---
+- launchApp:
+    clearState: true
+    permissions:
+      microphone: allow
+- extendedWaitUntil:
+    visible: "(Enter your age|A diary you.*)"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Enter your age"
+    commands:
+      - tapOn: "Enter your age"
+      - inputText: "30"
+      - hideKeyboard
+      - tapOn: "Continue"
+- scrollUntilVisible:
+    element: "Get Started"
+    direction: DOWN
+- tapOn: "Get Started"
+
+- tapOn: "Write First Entry"
+- scrollUntilVisible:
+    element: "Record.*Keep your voice.*"
+    direction: DOWN
+- tapOn: "Record.*Keep your voice.*"
+- extendedWaitUntil:
+    visible: "Stop recording.*0:0[2-9].*"
+    timeout: 20000
+- tapOn: "Stop recording.*"
+- extendedWaitUntil:
+    visible: "0:0[1-9]"
+    timeout: 20000
+- tapOn: "Save(\nSave)?"
+
+- extendedWaitUntil:
+    visible: ".*Voice recording.*"
+    timeout: 20000
+- tapOn: ".*Voice recording.*"
+- scrollUntilVisible:
+    element: "Play recording"
+    direction: DOWN
+- tapOn: "Play recording"
+- extendedWaitUntil:
+    visible: "0:0[1-9] / 0:0[1-9]"
+    timeout: 20000

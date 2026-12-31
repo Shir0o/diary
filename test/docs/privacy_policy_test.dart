@@ -8,7 +8,7 @@ void main() {
   ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
 
   test('policy keeps the same Last updated date as the in-app policy', () {
-    expect(policy, contains('**Last updated:** December 28, 2026'));
+    expect(policy, contains('**Last updated:** December 31, 2026'));
   });
 
   test('policy discloses older Drive backups and Replace cloud backup', () {
@@ -34,6 +34,13 @@ void main() {
   test('policy discloses Android and iOS backup exclusions', () {
     expect(policy, contains('excluded from cloud backup and device transfer'));
     expect(policy, contains('excluded from device backups'));
+  });
+
+  test('policy discloses voice recordings', () {
+    expect(policy, contains('voice recordings are not encrypted'));
+    expect(policy, contains('`entry_recordings`'));
+    expect(policy, contains('**What is not backed up:**'));
+    expect(policy, contains('**Sharing a voice recording (optional):**'));
   });
 
   test('policy discloses the neutral age screen and under-13 stop', () {

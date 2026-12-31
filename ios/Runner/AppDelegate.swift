@@ -13,7 +13,7 @@ import UIKit
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
-  /// Keeps the SQLCipher database and plaintext entry_images out of iCloud
+  /// Keeps the SQLCipher database and plaintext attachments out of iCloud
   /// and computer backups, matching Android's data extraction rules.
   private func excludeDocumentsFromBackup() {
     guard let documentsURL = FileManager.default.urls(

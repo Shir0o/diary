@@ -12,6 +12,7 @@ import '../data/sqlite_diary_entry_store.dart';
 import 'attachment_cleanup.dart';
 import 'backup_key_store.dart';
 import 'drive_service.dart';
+import 'voice_recorder.dart';
 
 /// Implements user-initiated data export and deletion (privacy rights flows).
 class DataRightsService {
@@ -29,19 +30,19 @@ class DataRightsService {
 
   final Future<Directory> Function() _exportDirectory;
   final Future<void> Function(File file) _shareFile;
-  final Future<Directory> Function()? _attachmentsDirectory;
+  final Future<Directory> Function()? _documentsDirectory;
   final Future<Directory> Function()? _databasesDirectory;
   final BackupKeyStore _backupKeyStore;
 
   DataRightsService({
     Future<Directory> Function()? exportDirectory,
     Future<void> Function(File file)? shareFile,
-    Future<Directory> Function()? attachmentsDirectory,
+    Future<Directory> Function()? documentsDirectory,
     Future<Directory> Function()? databasesDirectory,
     BackupKeyStore? backupKeyStore,
   }) : _exportDirectory = exportDirectory ?? getTemporaryDirectory,
        _backupKeyStore = backupKeyStore ?? BackupKeyStore(),
-       _attachmentsDirectory = attachmentsDirectory,
+       _documentsDirectory = documentsDirectory,
        _databasesDirectory = databasesDirectory,
        _shareFile =
            shareFile ??
@@ -55,8 +56,9 @@ class DataRightsService {
              );
            });
 
-  /// Exports every entry (archived and trashed included) plus local photo
-  /// attachments as a zip containing `diary_export.jsonl` and `images/`.
+  /// Exports every entry (archived and trashed included) plus local photos and
+  /// voice recordings as a zip containing `diary_export.jsonl`, `images/` and
+  /// `recordings/`.
   Future<File> exportEntries(DiaryEntryStore store) async {
     final entries = await store.loadEntries();
     final directory = await _exportDirectory();
@@ -98,6 +100,14 @@ class DataRightsService {
       archive.add(ArchiveFile.bytes(name, await imageFile.readAsBytes()));
     }
 
+    var recordingIndex = 0;
+    for (final path in entries.expand((entry) => entry.recordings).toSet()) {
+      final recording = File(path);
+      if (!await recording.exists()) continue;
+      final name = 'recordings/${recordingIndex++}_${p.basename(path)}';
+      archive.add(ArchiveFile.bytes(name, await recording.readAsBytes()));
+    }
+
     final bytes = ZipEncoder().encode(archive);
     await file.writeAsBytes(bytes, flush: true);
     return file;
@@ -128,7 +138,7 @@ class DataRightsService {
 
     final entries = await store.loadEntries();
     final localPaths = entries
-        .expand((entry) => entry.imageUrls)
+        .expand((entry) => [...entry.imageUrls, ...entry.recordings])
         .where((path) => !isRemoteImagePath(path))
         .toSet();
     await deleteLocalImageFiles(localPaths);
@@ -218,15 +228,17 @@ class DataRightsService {
   }
 
   Future<void> _deleteAttachmentDirectoryContents() async {
+    for (final name in ['entry_images', recordingsDirectoryName]) {
+      await _deleteDirectoryContents(name);
+    }
+  }
+
+  Future<void> _deleteDirectoryContents(String name) async {
     try {
-      final directory =
-          await _attachmentsDirectory?.call() ??
-          Directory(
-            p.join(
-              (await getApplicationDocumentsDirectory()).path,
-              'entry_images',
-            ),
-          );
+      final documents =
+          await _documentsDirectory?.call() ??
+          await getApplicationDocumentsDirectory();
+      final directory = Directory(p.join(documents.path, name));
       if (!await directory.exists()) return;
       await for (final entity in directory.list(
         recursive: true,

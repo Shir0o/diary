@@ -49,6 +49,21 @@ void main() {
       expect(json['updatedAt'], testDate.toIso8601String());
     });
 
+    test('should keep recordings through JSON, and default to none', () {
+      final entry = DiaryEntry(
+        id: '1',
+        date: testDate,
+        title: 'Voice recording',
+        content: '',
+        mood: '😊',
+        recordings: const ['voice.m4a'],
+      );
+      final json = entry.toJson();
+
+      expect(DiaryEntry.fromJson(json).recordings, ['voice.m4a']);
+      expect(DiaryEntry.fromJson(json..remove('recordings')).recordings, []);
+    });
+
     test('should deserialize from JSON map', () {
       final json = {
         'id': '1',

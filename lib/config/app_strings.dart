@@ -14,4 +14,16 @@ class AppStrings {
   static String dictationFailed(String exception) {
     return 'Failed to start dictation: $exception';
   }
+
+  // Voice recordings
+  static const String recordingTitle = 'Voice recording';
+  static const String recordingUnavailable =
+      "This recording can't be played on this device";
+  static const String recordingPrompt = 'Record';
+  static const String recordingHint = 'Keep your voice, no transcript';
+  static const String recordingActive = 'Recording';
+  static const String recordingStop = 'Stop recording';
+  static const String recordingNoAccess =
+      'Allow microphone access in your device settings to record';
+  static const String recordingFailed = "Diary couldn't record. Try again.";
 }

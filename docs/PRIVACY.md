@@ -1,6 +1,6 @@
 # Diary Privacy Policy and Notice at Collection
 
-**Last updated:** December 28, 2026
+**Last updated:** December 31, 2026
 
 Diary is a personal journaling app that keeps your entries on your device by
 default. This policy explains what data the app handles, why, how long it is
@@ -11,7 +11,7 @@ kept, and the choices available to you.
 **Categories of personal information collected or processed**
 
 - Diary content you create: entry text, dates, moods, tags, location labels,
-  and photo attachments you add.
+  photo attachments, and voice recordings you add.
 - Address or place text you type or request through the optional location
   picker, and device coordinates used to look up a place name.
 - Speech audio when you choose to use dictation, handled through your device
@@ -29,7 +29,8 @@ this full Privacy Policy.
 
 **Purposes**
 
-- Store and display your diary entries locally.
+- Store and display your diary entries, and play your voice recordings,
+  locally.
 - Look up location names when you request them.
 - Transcribe speech when you request dictation.
 - Back up and sync entries, encrypted with a passphrase only you know, to the
@@ -38,10 +39,11 @@ this full Privacy Policy.
 
 **Retention**
 
-- **Entries and photo attachments:** remain on your device until you delete
-  them, empty Trash, or auto-delete removes trashed entries after the
-  retention period you select (7, 30, or 90 days). Permanently deleted entries
-  and their local photos are removed from the device.
+- **Entries, photo attachments and voice recordings:** remain on your device
+  until you delete them, empty Trash, or auto-delete removes trashed entries
+  after the retention period you select (7, 30, or 90 days). Permanently
+  deleted entries and their local photos and voice recordings are removed from
+  the device.
 - **Display name:** stored only in this device's local preferences and kept
   until you change it or delete all data in Settings.
 - **Google account profile details:** read from Google when you sign in and
@@ -51,7 +53,7 @@ this full Privacy Policy.
 - **Typed location and search text:** sent to OpenStreetMap's Nominatim service
   only for the lookup you request and not kept by the developer. A returned
   place label is stored with that entry until you change or delete the entry.
-- **Speech audio:** handled by your device's speech-recognition service for
+- **Speech audio:** dictation audio is handled by your device's speech-recognition service for
   the dictation you request. The developer does not receive or store the
   audio.
 - **Cloud backups:** remain in the hidden app-data folder of your Google Drive
@@ -117,6 +119,8 @@ marketing.
   metadata, stored in a local SQLite database.
 - Photo attachments you add, copied into the app's local documents directory
   as ordinary image files.
+- Voice recordings you add, stored in the app's local documents directory as
+  ordinary audio files (.m4a). They are not transcribed.
 - App settings (including your display name and sync preferences) in local
   preferences.
 - A random 256-bit encryption key stored in platform secure storage
@@ -129,17 +133,17 @@ with SQLCipher using that key. On Linux, Windows, and web the local SQLite
 database is stored unencrypted. If SQLCipher setup or migration fails on
 Android, iOS, or macOS, Diary warns you at launch and stores the database
 unencrypted for that session, then retries encryption on the next launch.
-Photo attachments are not encrypted on any platform. The database key never
+Photo attachments and voice recordings are not encrypted on any platform. The database key never
 leaves the device. The optional biometric lock gates the app's UI; it does not
 separately encrypt the database or key, which remain protected by your device
 lock and the operating system's secure storage. While the lock is on, Android
 also blocks screenshots, screen recording and casting of the app.
 
-On Android, the local database, `entry_images` folder, and app preferences are
-excluded from cloud backup and device transfer. On iOS, the database,
-`entry_images` folder, and app preferences (including your display name and
-deleted-entry IDs) are excluded from device backups (iCloud and computer
-backups). The database key and backup key are stored in the iOS Keychain with
+On Android, the local database, `entry_images` and `entry_recordings` folders,
+and app preferences are excluded from cloud backup and device transfer. On
+iOS, the database, `entry_images` and `entry_recordings` folders, and app
+preferences (including your display name and deleted-entry IDs) are excluded
+from device backups (iCloud and computer backups). The database key and backup key are stored in the iOS Keychain with
 this-device-only Keychain accessibility, so they do not migrate to a new device
 and are not included in backups.
 
@@ -153,6 +157,8 @@ and are not included in backups.
   only in wrapped form: once with a key derived from your passphrase
   (Argon2id, after Unicode NFC normalisation), and once with a key derived
   from a one-time recovery code shown at setup or when the key is rotated.
+- **What is not backed up:** photo attachments and voice recordings stay on
+  the device. Use Export data to keep a copy of them.
 - **What is never stored or sent:** your passphrase and your recovery code.
   The developer cannot decrypt your backup.
 - **Restoring on a new phone** needs your passphrase or your recovery code. If
@@ -193,6 +199,9 @@ and are not included in backups.
   system's speech-recognition service through the `speech_to_text` plugin.
   Processing behavior depends on your platform and device speech settings;
   the developer does not store dictation audio.
+- **Sharing a voice recording (optional):** A recording leaves the app only
+  when you tap Share recording and pick an app, or export your data. The app
+  you pick then handles the file under its own policy.
 - **Google Sign-In and Google Drive backup (optional):** You can choose to
   sign in and enable auto-sync. Silent sign-in at launch is skipped unless you
   have opted into cloud sync. The app requests Google Drive `drive.appdata`
@@ -209,8 +218,8 @@ attachments, or location requests.
 
 - **Export:** Settings → Privacy & data → Export data writes a plaintext zip
   containing `diary_export.jsonl` (all entries, including archived and
-  trashed) and your local photo attachments, then opens the system share
-  sheet so you can save or send it. The app deletes the temporary zip after
+  trashed), your local photo attachments and your voice recordings, then opens
+  the system share sheet so you can save or send it. The app deletes the temporary zip after
   the share sheet closes.
 - **Delete all data:** Settings → Privacy & data → Delete all data
   permanently deletes all local entries, their copied attachment files, any
