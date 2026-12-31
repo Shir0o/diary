@@ -38,6 +38,12 @@ void main() {
       expect(
         body,
         contains(
+          '<exclude domain="root" path="app_flutter/entry_recordings" />',
+        ),
+      );
+      expect(
+        body,
+        contains(
           '<exclude domain="sharedpref" path="FlutterSharedPreferences.xml" />',
         ),
       );

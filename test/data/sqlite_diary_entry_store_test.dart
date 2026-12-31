@@ -139,6 +139,75 @@ void main() {
     },
   );
 
+  test('a diary from before recordings opens with none', () async {
+    final dir = await Directory.systemTemp.createTemp('diary_v5');
+    addTearDown(() => dir.delete(recursive: true));
+    final path = '${dir.path}/diary_entries.db';
+    final old = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 5,
+        onCreate: (db, _) => db.execute('''
+          CREATE TABLE entries (
+            id TEXT PRIMARY KEY,
+            date TEXT NOT NULL,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL,
+            mood TEXT NOT NULL,
+            location TEXT,
+            image_urls TEXT NOT NULL,
+            tags TEXT NOT NULL DEFAULT '[]',
+            is_archived INTEGER NOT NULL DEFAULT 0,
+            is_deleted INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT
+          )
+        '''),
+      ),
+    );
+    await old.insert('entries', {
+      'id': 'old',
+      'date': '2026-04-24T09:00:00.000',
+      'title': 'Old',
+      'content': 'Old content',
+      'mood': '📝',
+      'image_urls': '[]',
+    });
+    await old.close();
+
+    final upgraded = SqliteDiaryEntryStore(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: path,
+    );
+    addTearDown(upgraded.close);
+
+    final entry = (await upgraded.loadEntries()).single;
+    expect(entry.content, 'Old content');
+    expect(entry.recordings, isEmpty);
+  });
+
+  test('a recording is saved with its entry and deleted for good', () async {
+    final dir = await Directory.systemTemp.createTemp('diary_recording');
+    addTearDown(() => dir.delete(recursive: true));
+    final recording = File('${dir.path}/voice.m4a');
+    await recording.writeAsBytes([1, 2, 3]);
+    final entry = DiaryEntry(
+      id: 'with-recording',
+      date: DateTime(2026, 4, 24, 9),
+      title: 'Voice recording',
+      content: '',
+      mood: '📝',
+      recordings: [VoiceRecording(path: recording.path, seconds: 65)],
+    );
+    await store.upsertEntry(entry);
+    final saved = (await store.loadEntries()).single.recordings.single;
+    expect(saved.path, recording.path);
+    expect(saved.seconds, 65);
+
+    await store.permanentlyDeleteEntry(entry.id);
+
+    expect(recording.existsSync(), isFalse);
+  });
+
   test('purged trashed entries remove their unreferenced photos', () async {
     final dir = await Directory.systemTemp.createTemp('diary_photo_purge');
     addTearDown(() => dir.delete(recursive: true));

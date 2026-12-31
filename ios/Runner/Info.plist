@@ -75,7 +75,7 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>This app uses speech recognition to dictate your diary entries.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>This app uses the microphone to record your voice for dictation.</string>
+	<string>This app uses the microphone for dictation and for voice recordings you add to entries.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>This app needs access to your photo library so you can attach images to diary entries.</string>
 	<key>NSCameraUsageDescription</key>

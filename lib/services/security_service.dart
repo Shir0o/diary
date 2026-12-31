@@ -7,7 +7,8 @@ class SecurityService {
   final LocalAuthentication _auth = LocalAuthentication();
   static const String _biometricLockKey = 'biometric_lock_enabled';
 
-  /// Android-only: `setSecure` toggles FLAG_SECURE on the activity window.
+  /// Android-only: `setSecure` toggles FLAG_SECURE on the activity window, and
+  /// `setKeepScreenOn` keeps the screen on during a voice recording.
   static const MethodChannel windowChannel = MethodChannel(
     'com.shir0o.diary/window',
   );

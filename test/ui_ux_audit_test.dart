@@ -110,6 +110,8 @@ void main() {
     ),
   ];
 
+  late List<DiaryEntry> entries;
+
   setUpAll(() async {
     final fontsDirectory = materialFontsDirectory();
     if (fontsDirectory == null) {
@@ -131,6 +133,7 @@ void main() {
   });
 
   setUp(() {
+    entries = [...testEntries];
     SharedPreferences.setMockInitialValues({});
     mockGoogleSignIn = MockGoogleSignIn();
     mockSecurityService = MockSecurityService();
@@ -177,7 +180,7 @@ void main() {
     final app = RepaintBoundary(
       key: const ValueKey('audit_root'),
       child: DiaryApp(
-        entryStore: InMemoryDiaryEntryStore(testEntries),
+        entryStore: InMemoryDiaryEntryStore(entries),
         authService: authService,
         securityService: mockSecurityService,
         themeService: mockThemeService,
@@ -201,6 +204,7 @@ void main() {
     required Brightness brightness,
     Size size = const Size(390, 844),
     double textScaleFactor = 1.0,
+    String tab = '📖',
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -214,6 +218,31 @@ void main() {
     });
 
     await tester.pumpWidget(createApp(themeMode: themeMode));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(tab));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openAnalytics(WidgetTester tester) async {
+    await tester.tap(find.text('⚙️'));
+    await tester.pumpAndSettle();
+    final item = find.descendant(
+      of: find.byType(SettingsScreen),
+      matching: find.text('Analytics'),
+    );
+    await tester.scrollUntilVisible(
+      item,
+      100,
+      scrollable: find
+          .descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.ensureVisible(item);
+    await tester.pumpAndSettle();
+    await tester.tap(item);
     await tester.pumpAndSettle();
   }
 
@@ -333,7 +362,7 @@ void main() {
 
   double floatingNavBarTop(WidgetTester tester) {
     final navRow = find
-        .ancestor(of: find.text('🏠'), matching: find.byType(Row))
+        .ancestor(of: find.text('📖'), matching: find.byType(Row))
         .first;
     return tester.getTopLeft(navRow).dy;
   }
@@ -514,6 +543,45 @@ void main() {
       );
     });
 
+    for (final (tab, name) in [('🎙️', 'Speak'), ('🎧', 'Recordings')]) {
+      for (final (brightness, size, scale) in [
+        (Brightness.light, const Size(390, 844), 1.0),
+        (Brightness.dark, const Size(390, 844), 1.0),
+        (Brightness.light, const Size(320, 568), 1.6),
+      ]) {
+        final label = '$name (${brightness.name}, ${size.width} @ ${scale}x)';
+        testWidgets(label, (WidgetTester tester) async {
+          entries.add(
+            DiaryEntry(
+              id: 'spoken',
+              date: DateTime(2026, 4, 25, 9),
+              title: 'El mercado y mi familia',
+              content: '',
+              mood: '🎙️',
+              recordings: const [VoiceRecording(path: 'gone', seconds: 65)],
+            ),
+          );
+          final overflowErrors = captureOverflowErrors();
+          await pumpAuditApp(
+            tester,
+            themeMode: brightness == Brightness.light
+                ? ThemeMode.light
+                : ThemeMode.dark,
+            brightness: brightness,
+            size: size,
+            textScaleFactor: scale,
+            tab: tab,
+          );
+          await expectScreenGuidelines(
+            tester,
+            label: label,
+            overflowErrors: overflowErrors,
+          );
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        });
+      }
+    }
+
     testWidgets('analytics_light (390x844 @ 1.0x)', (
       WidgetTester tester,
     ) async {
@@ -524,8 +592,7 @@ void main() {
         brightness: Brightness.light,
       );
 
-      await tester.tap(find.text('📊'));
-      await tester.pumpAndSettle();
+      await openAnalytics(tester);
       expect(find.byType(AnalyticsScreen), findsOneWidget);
 
       await expectScreenGuidelines(
@@ -543,8 +610,7 @@ void main() {
         brightness: Brightness.dark,
       );
 
-      await tester.tap(find.text('📊'));
-      await tester.pumpAndSettle();
+      await openAnalytics(tester);
       expect(find.byType(AnalyticsScreen), findsOneWidget);
 
       await captureGolden(tester, 'dark_analytics');
@@ -568,8 +634,7 @@ void main() {
         textScaleFactor: 1.6,
       );
 
-      await tester.tap(find.text('📊'));
-      await tester.pumpAndSettle();
+      await openAnalytics(tester);
       expect(find.byType(AnalyticsScreen), findsOneWidget);
 
       // The HIGHLIGHTS card drops to one column at this width/scale, so every
@@ -636,14 +701,13 @@ void main() {
       expect(find.byType(TimelineScreen), findsOneWidget);
       await captureGolden(tester, 'step1_home');
 
-      // Calendar tab.
-      await tester.tap(find.text('🗓️'));
+      // Calendar, from the Written tab.
+      await tester.tap(find.byTooltip('Calendar'));
       await tester.pumpAndSettle();
       await captureGolden(tester, 'step2_calendar');
 
-      // Analytics tab.
-      await tester.tap(find.text('📊'));
-      await tester.pumpAndSettle();
+      // Analytics, from Settings.
+      await openAnalytics(tester);
       expect(find.byType(AnalyticsScreen), findsOneWidget);
       await captureGolden(tester, 'step3_analytics');
       await expectScreenGuidelines(
@@ -677,7 +741,7 @@ void main() {
       expect(find.byType(SettingsScreen), findsOneWidget);
 
       // Back to the timeline.
-      await tester.tap(find.text('🏠'));
+      await tester.tap(find.text('📖'));
       await tester.pumpAndSettle();
       expect(find.byType(TimelineScreen), findsOneWidget);
 
@@ -686,11 +750,11 @@ void main() {
       await tester.pumpAndSettle();
       await captureGolden(tester, 'step1b_drawer');
 
-      // Close the drawer by selecting the Timeline destination.
+      // Close the drawer by selecting the Written destination.
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationDrawer),
-          matching: find.text('Timeline'),
+          matching: find.text('Written'),
         ),
       );
       await tester.pumpAndSettle();
@@ -713,7 +777,7 @@ void main() {
       expect(find.byType(EntryDetailScreen), findsNothing);
       expect(find.byType(TimelineScreen), findsOneWidget);
 
-      // Compose a new entry from the centre '+' button.
+      // Compose a new entry from the '+' button.
       await tester.tap(find.byIcon(Icons.add));
       await tester.pumpAndSettle();
       expect(find.byType(NewEntryScreen), findsOneWidget);
@@ -838,6 +902,10 @@ void main() {
 
       await captureGolden(tester, 'settings_light');
 
+      // Moves the heading that starts under the floating tab bar clear of it.
+      await tester.drag(find.text('Appearance mode'), const Offset(0, -60));
+      await tester.pumpAndSettle();
+
       await expectScreenGuidelines(
         tester,
         label: 'Settings (light)',
@@ -900,8 +968,7 @@ void main() {
         brightness: Brightness.light,
       );
 
-      await tester.tap(find.text('📊'));
-      await tester.pumpAndSettle();
+      await openAnalytics(tester);
       expect(find.byType(AnalyticsScreen), findsOneWidget);
       await scrollScreenToBottom(tester, AnalyticsScreen);
 

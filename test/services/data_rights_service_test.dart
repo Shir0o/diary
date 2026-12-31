@@ -101,6 +101,39 @@ void main() {
     expect(archive.find('images/0_photo.jpg')!.content, [1, 2, 3]);
   });
 
+  test('voice recordings are exported, and deleted with all data', () async {
+    final recording = File('${tempDir.path}/voice.m4a');
+    await recording.writeAsBytes([4, 5, 6]);
+    final store = InMemoryDiaryEntryStore([
+      DiaryEntry(
+        id: 'with-recording',
+        date: DateTime(2026, 5, 1, 9),
+        title: 'With recording',
+        content: '',
+        mood: '😊',
+        recordings: [
+          VoiceRecording(path: recording.path, seconds: 1),
+          VoiceRecording(path: '${tempDir.path}/missing.m4a', seconds: 1),
+        ],
+      ),
+    ]);
+    final service = DataRightsService(
+      exportDirectory: () async => tempDir,
+      documentsDirectory: () async => tempDir,
+    );
+
+    final file = await service.exportEntries(store);
+    final archive = ZipDecoder().decodeBytes(await file.readAsBytes());
+    final names = archive.files
+        .map((entry) => entry.name)
+        .where((name) => name.startsWith('recordings/'));
+    expect(names, ['recordings/0_voice.m4a']);
+    expect(archive.find('recordings/0_voice.m4a')!.content, [4, 5, 6]);
+
+    await service.deleteAllData(store: store);
+    expect(recording.existsSync(), isFalse);
+  });
+
   test(
     'deleteAllData clears entries, local images, and remote backup',
     () async {
@@ -162,6 +195,10 @@ void main() {
   test(
     'deleteAllData clears preferences and attachment directory files',
     () async {
+      final orphanRecording = File(
+        '${tempDir.path}/entry_recordings/orphan.m4a',
+      );
+      await orphanRecording.create(recursive: true);
       final orphan = File('${tempDir.path}/entry_images/orphan.jpg');
       await orphan.create(recursive: true);
       await orphan.writeAsBytes([1, 2, 3]);
@@ -187,13 +224,13 @@ void main() {
       ]);
       final service = DataRightsService(
         exportDirectory: () async => tempDir,
-        attachmentsDirectory: () async =>
-            Directory('${tempDir.path}/entry_images'),
+        documentsDirectory: () async => tempDir,
       );
 
       await service.deleteAllData(store: store);
 
       expect(orphan.existsSync(), isFalse);
+      expect(orphanRecording.existsSync(), isFalse);
       final prefs = await SharedPreferences.getInstance();
       for (final key in [
         'user_name',

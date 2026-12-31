@@ -1,3 +1,23 @@
+/// A voice recording on this device.
+class VoiceRecording {
+  final String path;
+  final int seconds;
+
+  const VoiceRecording({required this.path, required this.seconds});
+
+  Map<String, dynamic> toJson() => {'path': path, 'seconds': seconds};
+
+  factory VoiceRecording.fromJson(Map<String, dynamic> json) => VoiceRecording(
+    path: json['path'] as String,
+    seconds: json['seconds'] as int,
+  );
+
+  static List<VoiceRecording> listFromJson(Object? json) => [
+    for (final item in json as List<dynamic>? ?? const [])
+      VoiceRecording.fromJson(item as Map<String, dynamic>),
+  ];
+}
+
 class DiaryEntry {
   final String id;
   final DateTime date;
@@ -6,6 +26,7 @@ class DiaryEntry {
   final String mood;
   final String? location;
   final List<String> imageUrls;
+  final List<VoiceRecording> recordings;
   final List<String> tags;
   final bool isArchived;
   final bool isDeleted;
@@ -19,11 +40,15 @@ class DiaryEntry {
     required this.mood,
     this.location,
     this.imageUrls = const [],
+    this.recordings = const [],
     this.tags = const [],
     this.isArchived = false,
     this.isDeleted = false,
     DateTime? updatedAt,
   }) : updatedAt = updatedAt ?? DateTime.now().toUtc();
+
+  /// Recordings without any text stay out of the written entries.
+  bool get isWritten => recordings.isEmpty || content.isNotEmpty;
 
   DiaryEntry copyWith({
     String? id,
@@ -33,6 +58,7 @@ class DiaryEntry {
     String? mood,
     String? location,
     List<String>? imageUrls,
+    List<VoiceRecording>? recordings,
     List<String>? tags,
     bool? isArchived,
     bool? isDeleted,
@@ -46,6 +72,7 @@ class DiaryEntry {
       mood: mood ?? this.mood,
       location: location ?? this.location,
       imageUrls: imageUrls ?? this.imageUrls,
+      recordings: recordings ?? this.recordings,
       tags: tags ?? this.tags,
       isArchived: isArchived ?? this.isArchived,
       isDeleted: isDeleted ?? this.isDeleted,
@@ -62,6 +89,7 @@ class DiaryEntry {
       'mood': mood,
       'location': location,
       'imageUrls': imageUrls,
+      'recordings': recordings.map((e) => e.toJson()).toList(),
       'tags': tags,
       'isArchived': isArchived,
       'isDeleted': isDeleted,
@@ -82,6 +110,7 @@ class DiaryEntry {
               ?.map((e) => e as String)
               .toList() ??
           [],
+      recordings: VoiceRecording.listFromJson(json['recordings']),
       tags:
           (json['tags'] as List<dynamic>?)?.map((e) => e as String).toList() ??
           [],

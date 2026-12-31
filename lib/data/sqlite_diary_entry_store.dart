@@ -86,7 +86,7 @@ class DatabaseUnreadableException implements Exception {
 
 class SqliteDiaryEntryStore implements DiaryEntryStore {
   static const _databaseName = 'diary_entries.db';
-  static const _databaseVersion = 5;
+  static const _databaseVersion = 6;
   static const _entriesTable = 'entries';
   static const _plaintextHeader = 'SQLite format 3\u0000';
   static const _migratingSuffix = '.migrating';
@@ -237,14 +237,14 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
     final db = await _openDatabase();
     final rows = await db.query(
       _entriesTable,
-      columns: ['image_urls'],
+      columns: ['image_urls', 'recordings'],
       where: 'id = ?',
       whereArgs: [id],
     );
     await db.delete(_entriesTable, where: 'id = ?', whereArgs: [id]);
     await PurgedEntryLog.record([id]);
-    await _deleteUnreferencedLocalImages(
-      rows.expand((row) => _imageUrlsFromRow(row)),
+    await _deleteUnreferencedLocalFiles(
+      rows.expand((row) => _attachmentPathsFromRow(row)),
     );
   }
 
@@ -255,7 +255,7 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
     final placeholders = List.filled(ids.length, '?').join(',');
     final rows = await db.query(
       _entriesTable,
-      columns: ['image_urls'],
+      columns: ['image_urls', 'recordings'],
       where: 'id IN ($placeholders)',
       whereArgs: ids,
     );
@@ -265,8 +265,8 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
     }
     await batch.commit(noResult: true);
     await PurgedEntryLog.record(ids);
-    await _deleteUnreferencedLocalImages(
-      rows.expand((row) => _imageUrlsFromRow(row)),
+    await _deleteUnreferencedLocalFiles(
+      rows.expand((row) => _attachmentPathsFromRow(row)),
     );
   }
 
@@ -291,19 +291,28 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
     final whereArgs = [cutoff.toUtc().toIso8601String()];
     final purged = await db.query(
       _entriesTable,
-      columns: ['id', 'image_urls'],
+      columns: ['id', 'image_urls', 'recordings'],
       where: where,
       whereArgs: whereArgs,
     );
     await db.delete(_entriesTable, where: where, whereArgs: whereArgs);
     await PurgedEntryLog.record(purged.map((row) => row['id']! as String));
-    await _deleteUnreferencedLocalImages(
-      purged.expand((row) => _imageUrlsFromRow(row)),
+    await _deleteUnreferencedLocalFiles(
+      purged.expand((row) => _attachmentPathsFromRow(row)),
     );
   }
 
-  Iterable<String> _imageUrlsFromRow(Map<String, Object?> row) {
-    final raw = row['image_urls'];
+  Iterable<String> _attachmentPathsFromRow(Map<String, Object?> row) {
+    final recordings = row['recordings'];
+    return [
+      ..._imageUrlsFromJson(row['image_urls']),
+      if (recordings is String)
+        for (final item in VoiceRecording.listFromJson(jsonDecode(recordings)))
+          item.path,
+    ];
+  }
+
+  Iterable<String> _imageUrlsFromJson(Object? raw) {
     if (raw is! String) return const [];
     try {
       return (jsonDecode(raw) as List<dynamic>).map((item) => item as String);
@@ -312,7 +321,7 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
     }
   }
 
-  Future<void> _deleteUnreferencedLocalImages(
+  Future<void> _deleteUnreferencedLocalFiles(
     Iterable<String> candidates,
   ) async {
     final localPaths = candidates
@@ -323,10 +332,13 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
     if (localPaths.isEmpty) return;
 
     final db = await _openDatabase();
-    final rows = await db.query(_entriesTable, columns: ['image_urls']);
+    final rows = await db.query(
+      _entriesTable,
+      columns: ['image_urls', 'recordings'],
+    );
     final stillReferenced = <String>{};
     for (final row in rows) {
-      stillReferenced.addAll(_imageUrlsFromRow(row));
+      stillReferenced.addAll(_attachmentPathsFromRow(row));
     }
     for (final path in localPaths) {
       if (stillReferenced.contains(path)) continue;
@@ -731,6 +743,7 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
         mood TEXT NOT NULL,
         location TEXT,
         image_urls TEXT NOT NULL,
+        recordings TEXT NOT NULL DEFAULT '[]',
         tags TEXT NOT NULL DEFAULT '[]',
         is_archived INTEGER NOT NULL DEFAULT 0,
         is_deleted INTEGER NOT NULL DEFAULT 0,
@@ -768,6 +781,11 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
         'ALTER TABLE $_entriesTable ADD COLUMN tags TEXT NOT NULL DEFAULT \'[]\'',
       );
     }
+    if (oldVersion < 6) {
+      await db.execute(
+        'ALTER TABLE $_entriesTable ADD COLUMN recordings TEXT NOT NULL DEFAULT \'[]\'',
+      );
+    }
   }
 
   Map<String, Object?> _entryToRow(DiaryEntry entry) {
@@ -779,6 +797,7 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
       'mood': entry.mood,
       'location': entry.location,
       'image_urls': jsonEncode(entry.imageUrls),
+      'recordings': jsonEncode(entry.recordings),
       'tags': jsonEncode(entry.tags),
       'is_archived': entry.isArchived ? 1 : 0,
       'is_deleted': entry.isDeleted ? 1 : 0,
@@ -799,6 +818,9 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
       imageUrls: (jsonDecode(row['image_urls']! as String) as List<dynamic>)
           .map((item) => item as String)
           .toList(),
+      recordings: VoiceRecording.listFromJson(
+        jsonDecode(row['recordings']! as String),
+      ),
       tags: (jsonDecode(row['tags']! as String) as List<dynamic>)
           .map((item) => item as String)
           .toList(),

@@ -5,6 +5,7 @@ import '../models/mood.dart';
 import '../services/theme_service.dart';
 import '../config/app_theme.dart';
 import '../helpers/font_helper.dart';
+import '../widgets/recording_tile.dart';
 import 'timeline_screen.dart'; // To reuse DiagonalStripesPainter
 
 class EntryDetailScreen extends StatelessWidget {
@@ -442,6 +443,12 @@ class EntryDetailScreen extends StatelessWidget {
                           height: 1.65,
                         ),
                       ),
+                      for (final recording in entry.recordings)
+                        RecordingTile(
+                          key: ValueKey(recording.path),
+                          recording: recording,
+                          onShare: shareRecording,
+                        ),
                       const SizedBox(height: 32),
 
                       // Action Buttons
