@@ -537,7 +537,9 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     }
 
     if (autoDelete) {
-      final cutoff = DateTime.now().subtract(Duration(days: retentionDays));
+      final cutoff = DateTime.now().toUtc().subtract(
+        Duration(days: retentionDays),
+      );
       await widget.entryStore.deleteEntriesDeletedBefore(cutoff);
     }
 

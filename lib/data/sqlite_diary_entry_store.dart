@@ -288,7 +288,7 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
   Future<void> deleteEntriesDeletedBefore(DateTime cutoff) async {
     final db = await _openDatabase();
     const where = 'is_deleted = 1 AND updated_at < ?';
-    final whereArgs = [cutoff.toIso8601String()];
+    final whereArgs = [cutoff.toUtc().toIso8601String()];
     final purged = await db.query(
       _entriesTable,
       columns: ['id', 'image_urls'],
