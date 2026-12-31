@@ -7,6 +7,7 @@ A Flutter-based personal diary app for writing, reviewing, and reflecting on ent
 
 ## Features
 
+- **Voice Recordings:** Record yourself speaking and keep the audio as spoken, with no transcript.
 - **Diary Timeline:** Chronological view of diary entries with mood indicators and location tags.
 
 ## Development

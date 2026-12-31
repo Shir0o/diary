@@ -1160,15 +1160,19 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
   DiaryEntry _buildEntry() {
     final content = _controller.text.trim();
     final existingEntry = widget.entry;
+    final recordings = existingEntry?.recordings ?? const <VoiceRecording>[];
 
     return DiaryEntry(
       id: existingEntry?.id ?? const Uuid().v4(),
       date: _entryDate,
-      title: _titleFromContent(content),
+      title: content.isEmpty && recordings.isNotEmpty
+          ? existingEntry!.title
+          : _titleFromContent(content),
       content: content,
       mood: _mood,
       location: _emptyToNull(_locationController.text),
       imageUrls: _imageUrls,
+      recordings: recordings,
       tags: _tags,
       updatedAt: DateTime.now(),
     );

@@ -20,6 +20,7 @@ appId: com.shir0o.diary
 - tapOn: "Get Started"
 
 # Write an entry.
+- tapOn: "Written"
 - tapOn: "Write First Entry"
 - tapOn: "Write your heart out.*"
 - inputText: "Sample entry"
@@ -31,6 +32,10 @@ appId: com.shir0o.diary
     timeout: 20000
 - stopApp
 - launchApp
+- extendedWaitUntil:
+    visible: "Written"
+    timeout: 60000
+- tapOn: "Written"
 - extendedWaitUntil:
     visible: ".*Sample entry.*"
     timeout: 60000

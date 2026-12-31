@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/diary_entry.dart';
@@ -61,6 +63,27 @@ class _TimelineScreenState extends State<TimelineScreen> {
 
     return Scaffold(
       backgroundColor: bgGradient.colors.first,
+      // The empty state has its own button.
+      floatingActionButton: widget.onAddEntry == null || _entries.isEmpty
+          ? null
+          : Padding(
+              // Clears the floating tab bar.
+              padding: EdgeInsets.only(
+                bottom: math.max(
+                  0,
+                  MediaQuery.paddingOf(context).bottom -
+                      MediaQuery.viewPaddingOf(context).bottom,
+                ),
+              ),
+              child: FloatingActionButton(
+                heroTag: null,
+                tooltip: 'New entry',
+                backgroundColor: AppTheme.getDeepAccentColor(palette),
+                foregroundColor: Colors.white,
+                onPressed: widget.onAddEntry,
+                child: const Icon(Icons.add),
+              ),
+            ),
       body: Container(
         decoration: BoxDecoration(gradient: bgGradient),
         child: SafeArea(
@@ -72,10 +95,9 @@ class _TimelineScreenState extends State<TimelineScreen> {
               // Custom Redesigned Timeline Header
               LayoutBuilder(
                 builder: (context, constraints) {
-                  // At 320dp with 1.6x text the three trailing items leave too
-                  // little room for the greeting and title, so the purely
-                  // decorative tulip steps aside, the side padding tightens and
-                  // the title scales down rather than truncating.
+                  // At 320dp with 1.6x text the trailing items leave little
+                  // room for the greeting and title, so the side padding
+                  // tightens and the title scales down rather than truncating.
                   final compact = constraints.maxWidth < 360;
 
                   return Padding(
@@ -167,32 +189,12 @@ class _TimelineScreenState extends State<TimelineScreen> {
                                 ),
                               ),
                             ),
-                            if (!compact) ...[
-                              const SizedBox(width: 6),
-                              ExcludeSemantics(
-                                child: Container(
-                                  width: 42,
-                                  height: 42,
-                                  decoration: const BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: [
-                                        Color(0xFFC9B8FF),
-                                        Color(0xFFFFC9DE),
-                                      ],
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                    ),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Center(
-                                    child: Text(
-                                      '🌷',
-                                      style: TextStyle(fontSize: 16),
-                                    ),
-                                  ),
-                                ),
+                            if (widget.onCalendarPressed != null)
+                              IconButton(
+                                icon: const Icon(Icons.calendar_today_outlined),
+                                tooltip: 'Calendar',
+                                onPressed: widget.onCalendarPressed,
                               ),
-                            ],
                           ],
                         ),
                       ],
@@ -258,7 +260,8 @@ class _TimelineScreenState extends State<TimelineScreen> {
           padding: EdgeInsets.only(
             left: 24,
             right: 24,
-            bottom: 24 + bottomInset,
+            // Leaves the last entry clear of the add button.
+            bottom: 88 + bottomInset,
             top: 12,
           ),
           itemCount: _entries.length,
@@ -512,7 +515,8 @@ class _TimelineScreenState extends State<TimelineScreen> {
           padding: EdgeInsets.only(
             left: 18,
             right: 18,
-            bottom: 24 + bottomInset,
+            // Leaves the last entry clear of the add button.
+            bottom: 88 + bottomInset,
             top: 12,
           ),
           itemCount: listItems.length,
@@ -642,7 +646,8 @@ class _TimelineScreenState extends State<TimelineScreen> {
       padding: EdgeInsets.only(
         left: 22,
         right: 22,
-        bottom: 24 + MediaQuery.paddingOf(context).bottom,
+        // Leaves the last entry clear of the add button.
+        bottom: 88 + MediaQuery.paddingOf(context).bottom,
         top: 12,
       ),
       itemCount: _entries.length,
@@ -932,7 +937,8 @@ class _TimelineScreenState extends State<TimelineScreen> {
       padding: EdgeInsets.only(
         left: 18,
         right: 18,
-        bottom: 24 + MediaQuery.paddingOf(context).bottom,
+        // Leaves the last entry clear of the add button.
+        bottom: 88 + MediaQuery.paddingOf(context).bottom,
         top: 12,
       ),
       child: Row(

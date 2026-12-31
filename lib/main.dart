@@ -8,7 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'data/diary_entry_store.dart';
 import 'data/sqlite_diary_entry_store.dart';
 import 'screens/timeline_screen.dart';
+import 'screens/recordings_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/speak_screen.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/analytics_screen.dart';
 import 'screens/new_entry_screen.dart';
@@ -31,6 +33,7 @@ import 'services/theme_service.dart';
 import 'widgets/privacy_cover.dart';
 import 'config/app_config.dart';
 import 'config/app_theme.dart';
+import 'helpers/font_helper.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -301,18 +304,20 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   bool _isAuthenticating = false;
 
   static const List<_MainDestination> _destinations = [
-    _MainDestination(drawerIndex: 0, screen: _MainScreen.timeline),
-    _MainDestination(drawerIndex: 1, screen: _MainScreen.calendar),
-    _MainDestination(drawerIndex: 2, screen: _MainScreen.archive),
-    _MainDestination(drawerIndex: 3, screen: _MainScreen.trash),
-    _MainDestination(drawerIndex: 4, screen: _MainScreen.media),
-    _MainDestination(drawerIndex: 5, screen: _MainScreen.analytics),
-    _MainDestination(drawerIndex: 6, screen: _MainScreen.settings),
-    _MainDestination(drawerIndex: 7, screen: _MainScreen.help),
-    _MainDestination(drawerIndex: 8, screen: _MainScreen.about),
+    _MainDestination(drawerIndex: 0, screen: _MainScreen.speak),
+    _MainDestination(drawerIndex: 1, screen: _MainScreen.recordings),
+    _MainDestination(drawerIndex: 2, screen: _MainScreen.written),
+    _MainDestination(drawerIndex: 3, screen: _MainScreen.calendar),
+    _MainDestination(drawerIndex: 4, screen: _MainScreen.archive),
+    _MainDestination(drawerIndex: 5, screen: _MainScreen.trash),
+    _MainDestination(drawerIndex: 6, screen: _MainScreen.media),
+    _MainDestination(drawerIndex: 7, screen: _MainScreen.analytics),
+    _MainDestination(drawerIndex: 8, screen: _MainScreen.settings),
+    _MainDestination(drawerIndex: 9, screen: _MainScreen.help),
+    _MainDestination(drawerIndex: 10, screen: _MainScreen.about),
   ];
 
-  _MainScreen _currentScreen = _MainScreen.timeline;
+  _MainScreen _currentScreen = _MainScreen.speak;
   List<DiaryEntry> _entries = [];
   bool _isLoadingEntries = true;
   Timer? _autoSyncTimer;
@@ -751,6 +756,19 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Adds a new recording, or updates the one that just got a name. The screen
+  /// may be gone by now, such as behind the lock screen.
+  Future<void> _saveRecording(DiaryEntry entry) async {
+    await widget.entryStore.upsertEntry(entry);
+    if (!mounted) return;
+    setState(() {
+      _entries.removeWhere((item) => item.id == entry.id);
+      _entries.add(entry);
+      _sortEntries();
+    });
+    _triggerAutoSync();
+  }
+
   void _sortEntries() {
     _entries.sort((a, b) => b.date.compareTo(a.date));
   }
@@ -761,6 +779,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       delegate: EntrySearchDelegate(_entries),
     );
     if (selectedEntry == null) return;
+    if (!selectedEntry.isWritten) return _showEntryDetail(selectedEntry);
     await _editEntry(selectedEntry);
   }
 
@@ -799,11 +818,30 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         .drawerIndex;
   }
 
-  void _goBackToTimeline() {
-    setState(() {
-      _currentScreen = _MainScreen.timeline;
-    });
-  }
+  List<DiaryEntry> get _activeEntries =>
+      _entries.where((e) => !e.isArchived && !e.isDeleted).toList();
+
+  List<DiaryEntry> get _activeRecordings =>
+      _activeEntries.where((e) => e.recordings.isNotEmpty).toList();
+
+  void _goTo(_MainScreen screen) => setState(() => _currentScreen = screen);
+
+  void _goBackToWritten() => _goTo(_MainScreen.written);
+
+  void _goBackToSettings() => _goTo(_MainScreen.settings);
+
+  /// The tab that stays lit on [_currentScreen], which back returns to.
+  _MainScreen get _currentTab => switch (_currentScreen) {
+    _MainScreen.calendar ||
+    _MainScreen.archive ||
+    _MainScreen.trash ||
+    _MainScreen.media => _MainScreen.written,
+    _MainScreen.analytics ||
+    _MainScreen.help ||
+    _MainScreen.about ||
+    _MainScreen.privacy => _MainScreen.settings,
+    final tab => tab,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -816,10 +854,10 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     }
 
     return PopScope(
-      canPop: _currentScreen == _MainScreen.timeline,
+      canPop: _currentScreen == _MainScreen.speak,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-        _goBackToTimeline();
+        _goTo(_currentScreen == _currentTab ? _MainScreen.speak : _currentTab);
       },
       child: Scaffold(
         key: _scaffoldKey,
@@ -879,9 +917,23 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     final isLoading = _isLoadingEntries;
 
     return switch (_currentScreen) {
-      _MainScreen.timeline => TimelineScreen(
+      _MainScreen.speak => SpeakScreen(
+        themeService: widget.themeService,
+        onMenuPressed: _openDrawer,
+        lastRecording: _activeRecordings.firstOrNull,
+        onOpenEntry: _showEntryDetail,
+        onSaveEntry: _saveRecording,
+      ),
+      _MainScreen.recordings => RecordingsScreen(
+        entries: _activeRecordings,
+        themeService: widget.themeService,
+        onMenuPressed: _openDrawer,
+        onSearchEntries: _searchEntries,
+        onOpenEntry: _showEntryDetail,
+      ),
+      _MainScreen.written => TimelineScreen(
         isLoading: isLoading,
-        entries: _entries.where((e) => !e.isArchived && !e.isDeleted).toList(),
+        entries: _activeEntries.where((e) => e.isWritten).toList(),
         themeService: widget.themeService,
         onMenuPressed: _openDrawer,
         onAddEntry: _createEntry,
@@ -916,7 +968,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         themeService: widget.themeService,
         isLoading: isLoading,
         entries: _entries.where((e) => !e.isDeleted).toList(),
-        onBackPressed: _goBackToTimeline,
+        onBackPressed: _goBackToWritten,
         onSearchEntries: _searchEntries,
         onEditEntry: _showEntryDetail,
       ),
@@ -925,14 +977,14 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         archivedEntries: _entries
             .where((e) => e.isArchived && !e.isDeleted)
             .toList(),
-        onBackPressed: _goBackToTimeline,
+        onBackPressed: _goBackToWritten,
         onUnarchiveEntry: _restoreEntry,
         onDeleteEntry: _deleteEntry,
       ),
       _MainScreen.trash => TrashScreen(
         isLoading: isLoading,
         deletedEntries: _entries.where((e) => e.isDeleted).toList(),
-        onBackPressed: _goBackToTimeline,
+        onBackPressed: _goBackToWritten,
         onRestoreEntry: _restoreEntry,
         onPermanentlyDeleteEntry: _permanentlyDeleteEntry,
         onEmptyTrash: _emptyTrash,
@@ -942,18 +994,18 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       _MainScreen.media => MediaScreen(
         isLoading: isLoading,
         entries: _entries.where((e) => !e.isDeleted).toList(),
-        onBackPressed: _goBackToTimeline,
+        onBackPressed: _goBackToWritten,
         onEntryTap: _showEntryDetail,
       ),
       _MainScreen.analytics => AnalyticsScreen(
         themeService: widget.themeService,
         isLoading: isLoading,
-        entries: _entries.where((e) => !e.isDeleted).toList(),
-        onBackPressed: _goBackToTimeline,
+        entries: _entries.where((e) => !e.isDeleted && e.isWritten).toList(),
+        onBackPressed: _goBackToSettings,
       ),
       _MainScreen.settings => SettingsScreen(
         isLoading: isLoading,
-        onBackPressed: _goBackToTimeline,
+        onBackPressed: () => _goTo(_MainScreen.speak),
         authService: widget.authService,
         securityService: widget.securityService,
         themeService: widget.themeService,
@@ -968,6 +1020,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                 ? _MainScreen.trash
                 : screen == 'media'
                 ? _MainScreen.media
+                : screen == 'analytics'
+                ? _MainScreen.analytics
                 : screen == 'privacy'
                 ? _MainScreen.privacy
                 : _MainScreen.settings;
@@ -976,25 +1030,24 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       ),
       _MainScreen.help => InfoScreen.help(
         isLoading: isLoading,
-        onBackPressed: () =>
-            setState(() => _currentScreen = _MainScreen.settings),
+        onBackPressed: _goBackToSettings,
       ),
       _MainScreen.about => InfoScreen.about(
         isLoading: isLoading,
-        onBackPressed: () =>
-            setState(() => _currentScreen = _MainScreen.settings),
+        onBackPressed: _goBackToSettings,
       ),
       _MainScreen.privacy => InfoScreen.privacy(
         isLoading: isLoading,
-        onBackPressed: () =>
-            setState(() => _currentScreen = _MainScreen.settings),
+        onBackPressed: _goBackToSettings,
       ),
     };
   }
 
   bool get _showTabBar {
     return [
-      _MainScreen.timeline,
+      _MainScreen.speak,
+      _MainScreen.recordings,
+      _MainScreen.written,
       _MainScreen.calendar,
       _MainScreen.analytics,
       _MainScreen.settings,
@@ -1013,7 +1066,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     final theme = Theme.of(context);
     final palette = _safePalette();
     final cardBg = AppTheme.getCardBackground(theme.brightness, palette);
-    final primary = AppTheme.getPrimaryColor(palette);
 
     return SafeArea(
       child: Container(
@@ -1033,77 +1085,64 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
             color: AppTheme.getHairlineColor(theme.brightness),
           ),
         ),
-        child: Row(
-          children: [
-            _buildTabIcon('🏠', _MainScreen.timeline, 22, 'Timeline'),
-            _buildTabIcon('🗓️', _MainScreen.calendar, 22, 'Calendar'),
-            _buildComposeButton(primary),
-            _buildTabIcon('📊', _MainScreen.analytics, 22, 'Analytics'),
-            _buildTabIcon('⚙️', _MainScreen.settings, 22, 'Settings'),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTabIcon(
-    String emoji,
-    _MainScreen screen,
-    double size,
-    String semanticLabel,
-  ) {
-    final isActive = _currentScreen == screen;
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: isActive,
-        label: semanticLabel,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            setState(() {
-              _currentScreen = screen;
-            });
-          },
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            child: Opacity(
-              opacity: isActive ? 1.0 : 0.65,
-              child: Center(
-                child: Text(emoji, style: TextStyle(fontSize: size)),
-              ),
-            ),
+        // Like system tab bars, the labels keep one size; screen readers still
+        // read them.
+        child: MediaQuery.withNoTextScaling(
+          child: Row(
+            children: [
+              _buildTab('🎙️', _MainScreen.speak, 'Speak'),
+              _buildTab('🎧', _MainScreen.recordings, 'Recordings'),
+              _buildTab('📖', _MainScreen.written, 'Written'),
+              _buildTab('⚙️', _MainScreen.settings, 'Settings'),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _buildComposeButton(Color primary) {
-    return Semantics(
-      button: true,
-      label: 'New entry',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _createEntry,
-        child: Transform.translate(
-          offset: const Offset(0, -12),
-          child: Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              gradient: AppTheme.getAccentGradient(_safePalette()),
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: primary.withValues(alpha: 0.4),
-                  blurRadius: 12,
-                  offset: const Offset(0, 6),
+  Widget _buildTab(String emoji, _MainScreen screen, String label) {
+    final isActive = _currentTab == screen;
+    final brightness = Theme.of(context).brightness;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: isActive,
+        label: label,
+        excludeSemantics: true,
+        onTap: () => _goTo(screen),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _goTo(screen),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Center(
+              // Shrinks a long label on a narrow phone.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Opacity(
+                      opacity: isActive ? 1.0 : 0.65,
+                      child: Text(emoji, style: const TextStyle(fontSize: 20)),
+                    ),
+                    Text(
+                      label,
+                      style: safeGoogleFont(
+                        'Quicksand',
+                        fontSize: 12,
+                        fontWeight: isActive
+                            ? FontWeight.bold
+                            : FontWeight.w600,
+                        color: isActive
+                            ? AppTheme.getHeadingColor(brightness)
+                            : AppTheme.getMutedColor(brightness),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            child: const Center(
-              child: Icon(Icons.add, color: Colors.white, size: 28),
+              ),
             ),
           ),
         ),
@@ -1120,7 +1159,9 @@ class _MainDestination {
 }
 
 enum _MainScreen {
-  timeline,
+  speak,
+  recordings,
+  written,
   calendar,
   archive,
   trash,
