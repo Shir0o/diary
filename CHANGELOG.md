@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/Shir0o/diary/compare/v0.11.2...v0.12.0) (2026-12-31)
+
+
+### Features
+
+* make speaking the main screen, with voice recordings ([#165](https://github.com/Shir0o/diary/issues/165)) ([8133d22](https://github.com/Shir0o/diary/commit/8133d2278d5da456441e227a60dd6c3a06b44bce))
+
 ## [0.11.2](https://github.com/Shir0o/diary/compare/v0.11.1...v0.11.2) (2026-12-31)
 
 
