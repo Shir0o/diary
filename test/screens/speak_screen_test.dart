@@ -38,10 +38,10 @@ void main() {
   // Creating the folder is real file work, which a widget test's clock doesn't
   // wait for.
   Future<void> startRecording(WidgetTester tester) async {
-    await tester.runAsync(() async {
-      await tester.tap(recordButton);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.tap(recordButton);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await tester.pump();
   }
 

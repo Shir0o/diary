@@ -22,7 +22,9 @@ void main() {
 
   Future<void> pumpTiles(WidgetTester tester, List<Widget> tiles) =>
       tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: Column(children: tiles))),
+        MaterialApp(
+          home: Scaffold(body: Column(children: tiles)),
+        ),
       );
 
   testWidgets('plays, pauses and shares a recording', (tester) async {

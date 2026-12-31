@@ -111,9 +111,8 @@ class _SpeakScreenState extends State<SpeakScreen> {
 
   /// Ends the current recording and saves it as an entry. Returns the entry,
   /// or null when nothing was recorded.
-  Future<DiaryEntry?> _finish() => _saving ??= _saveRecording().whenComplete(
-    () => _saving = null,
-  );
+  Future<DiaryEntry?> _finish() =>
+      _saving ??= _saveRecording().whenComplete(() => _saving = null);
 
   Future<DiaryEntry?> _saveRecording() async {
     final path = _activePath;
@@ -283,7 +282,10 @@ class _SpeakScreenState extends State<SpeakScreen> {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               boxShadow: [
-                BoxShadow(color: color.withValues(alpha: 0.1), spreadRadius: 16),
+                BoxShadow(
+                  color: color.withValues(alpha: 0.1),
+                  spreadRadius: 16,
+                ),
                 BoxShadow(
                   color: color.withValues(alpha: 0.35),
                   blurRadius: 36,
@@ -319,7 +321,9 @@ class _SpeakScreenState extends State<SpeakScreen> {
         ),
         const SizedBox(height: 40),
         Text(
-          _isRecording ? formatRecordingTime(_seconds) : AppStrings.recordPrompt,
+          _isRecording
+              ? formatRecordingTime(_seconds)
+              : AppStrings.recordPrompt,
           textAlign: TextAlign.center,
           style: safeGoogleFont(
             'Quicksand',

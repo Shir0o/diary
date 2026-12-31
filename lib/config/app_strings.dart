@@ -18,7 +18,8 @@ class AppStrings {
   // Voice recordings
   static const String speakTitle = 'Speak Spanish';
   static const String recordPrompt = 'Tap to record';
-  static const String recordHint = 'Talk about your day, for as long as you like';
+  static const String recordHint =
+      'Talk about your day, for as long as you like';
   static const String recordStopHint = 'Tap to stop and save';
   static const String recordButton = 'Record in Spanish';
   static const String recordStopButton = 'Stop recording';

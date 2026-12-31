@@ -1085,14 +1085,16 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
             color: AppTheme.getHairlineColor(theme.brightness),
           ),
         ),
-        child: Row(
+        // Like system tab bars, the labels keep one size; screen readers still
+        // read them.
+        child: MediaQuery.withNoTextScaling(child: Row(
           children: [
             _buildTab('🎙️', _MainScreen.speak, 'Speak'),
             _buildTab('🎧', _MainScreen.recordings, 'Recordings'),
             _buildTab('📖', _MainScreen.written, 'Written'),
             _buildTab('⚙️', _MainScreen.settings, 'Settings'),
           ],
-        ),
+        )),
       ),
     );
   }
@@ -1113,7 +1115,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Center(
-              // Large text shrinks to fit the bar instead of spilling over.
+              // Shrinks a long label on a narrow phone.
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Column(

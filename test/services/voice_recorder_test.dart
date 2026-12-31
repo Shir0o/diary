@@ -60,7 +60,9 @@ void main() {
 
     expect(await recorder.start('voice.m4a'), isFalse);
 
-    verifyNever(() => device.start(DeviceVoiceRecorder.config, path: 'voice.m4a'));
+    verifyNever(
+      () => device.start(DeviceVoiceRecorder.config, path: 'voice.m4a'),
+    );
     expect(calls, isEmpty);
   });
 

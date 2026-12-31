@@ -332,7 +332,10 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
     if (localPaths.isEmpty) return;
 
     final db = await _openDatabase();
-    final rows = await db.query(_entriesTable, columns: ['image_urls', 'recordings']);
+    final rows = await db.query(
+      _entriesTable,
+      columns: ['image_urls', 'recordings'],
+    );
     final stillReferenced = <String>{};
     for (final row in rows) {
       stillReferenced.addAll(_attachmentPathsFromRow(row));

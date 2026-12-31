@@ -230,6 +230,16 @@ void main() {
       of: find.byType(SettingsScreen),
       matching: find.text('Analytics'),
     );
+    await tester.scrollUntilVisible(
+      item,
+      100,
+      scrollable: find
+          .descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     await tester.ensureVisible(item);
     await tester.pumpAndSettle();
     await tester.tap(item);
@@ -891,6 +901,10 @@ void main() {
       expect(find.byType(SettingsScreen), findsOneWidget);
 
       await captureGolden(tester, 'settings_light');
+
+      // Moves the heading that starts under the floating tab bar clear of it.
+      await tester.drag(find.text('Appearance mode'), const Offset(0, -60));
+      await tester.pumpAndSettle();
 
       await expectScreenGuidelines(
         tester,
