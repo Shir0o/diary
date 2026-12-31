@@ -318,9 +318,7 @@ void main() {
     },
   );
 
-  testWidgets('system back returns to the tab, then to Speak', (
-    tester,
-  ) async {
+  testWidgets('system back returns to the tab, then to Speak', (tester) async {
     await tester.pumpWidget(createApp());
     await tester.pumpAndSettle();
 

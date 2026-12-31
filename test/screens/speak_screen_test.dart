@@ -38,12 +38,10 @@ void main() {
   // Creating the folder is real file work, which a widget test's clock doesn't
   // wait for.
   Future<void> startRecording(WidgetTester tester) async {
-    await tester.tap(recordButton);
-    await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
-    await tester.pump();
+    await tester.runAsync(() async {
+      await tester.tap(recordButton);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
     await tester.pump();
   }
 
@@ -52,15 +50,19 @@ void main() {
     await startRecording(tester);
     expect(recorder.path, startsWith('${dir.path}/entry_recordings/'));
     expect(recorder.path, endsWith('.m4a'));
-    await tester.pump(const Duration(seconds: 3));
-    expect(find.text('0:03'), findsOneWidget);
+    // The recording started on the real clock, so its timer runs on it too.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1200)),
+    );
+    await tester.pump();
+    expect(find.text('0:01'), findsOneWidget);
 
     await tester.tap(stopButton);
     await tester.pumpAndSettle();
     expect(saved.single.title, AppStrings.recordingDefaultTitle);
     expect(saved.single.content, isEmpty);
     expect(saved.single.recordings.single.path, recorder.path);
-    expect(saved.single.recordings.single.seconds, 3);
+    expect(saved.single.recordings.single.seconds, 1);
 
     await tester.enterText(find.byType(TextField), 'El mercado');
     await tester.tap(find.text('Save name'));
