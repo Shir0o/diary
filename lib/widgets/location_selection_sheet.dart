@@ -27,6 +27,7 @@ class _LocationSelectionSheetState extends State<LocationSelectionSheet> {
   bool _isLoadingSuggestions = false;
   List<String> _suggestions = [];
   Timer? _debounceTimer;
+  bool _suppressSearchListener = false;
   String? _errorMessage;
 
   @override
@@ -44,7 +45,15 @@ class _LocationSelectionSheetState extends State<LocationSelectionSheet> {
     super.dispose();
   }
 
+  void _setSearchText(String text) {
+    _debounceTimer?.cancel();
+    _suppressSearchListener = true;
+    _searchController.text = text;
+    _suppressSearchListener = false;
+  }
+
   void _onSearchTextChanged() {
+    if (_suppressSearchListener) return;
     final query = _searchController.text;
     if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
 
@@ -94,7 +103,7 @@ class _LocationSelectionSheetState extends State<LocationSelectionSheet> {
       final name = await widget.locationService.getCurrentLocationName();
       if (mounted) {
         if (name != null && name.isNotEmpty) {
-          _searchController.text = name;
+          _setSearchText(name);
         } else {
           setState(() {
             _errorMessage = 'Could not detect location. Please type manually.';
@@ -179,7 +188,7 @@ class _LocationSelectionSheetState extends State<LocationSelectionSheet> {
                         icon: const Icon(Icons.clear),
                         onPressed: () {
                           setState(() {
-                            _searchController.clear();
+                            _setSearchText('');
                             _suggestions = const [];
                           });
                         },
@@ -320,7 +329,7 @@ class _LocationSelectionSheetState extends State<LocationSelectionSheet> {
                             ),
                             onTap: () {
                               setState(() {
-                                _searchController.text = suggestion;
+                                _setSearchText(suggestion);
                                 _suggestions = const [];
                               });
                             },
