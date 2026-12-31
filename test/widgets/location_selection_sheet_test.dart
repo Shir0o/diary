@@ -111,33 +111,34 @@ void main() {
     );
   });
 
-  testWidgets('programmatic location updates cancel pending suggestion search', (
-    WidgetTester tester,
-  ) async {
-    final completer = Completer<String?>();
-    when(
-      () => mockLocationService.getCurrentLocationName(),
-    ).thenAnswer((_) => completer.future);
+  testWidgets(
+    'programmatic location updates cancel pending suggestion search',
+    (WidgetTester tester) async {
+      final completer = Completer<String?>();
+      when(
+        () => mockLocationService.getCurrentLocationName(),
+      ).thenAnswer((_) => completer.future);
 
-    await tester.pumpWidget(
-      buildTestableWidget(
-        LocationSelectionSheet(
-          locationService: mockLocationService,
-          initialLocation: '',
-          onLocationSelected: (_) {},
+      await tester.pumpWidget(
+        buildTestableWidget(
+          LocationSelectionSheet(
+            locationService: mockLocationService,
+            initialLocation: '',
+            onLocationSelected: (_) {},
+          ),
         ),
-      ),
-    );
+      );
 
-    await tester.enterText(find.byType(TextField), 'Seatt');
-    await tester.tap(find.text('Use current location'));
-    await tester.pump();
+      await tester.enterText(find.byType(TextField), 'Seatt');
+      await tester.tap(find.text('Use current location'));
+      await tester.pump();
 
-    completer.complete('Detected City');
-    await tester.pump(const Duration(milliseconds: 600));
+      completer.complete('Detected City');
+      await tester.pump(const Duration(milliseconds: 600));
 
-    verifyNever(() => mockLocationService.getAddressSuggestions(any()));
-  });
+      verifyNever(() => mockLocationService.getAddressSuggestions(any()));
+    },
+  );
 
   testWidgets('tapping Use Current Location triggers GPS fetch', (
     WidgetTester tester,
