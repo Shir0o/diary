@@ -40,9 +40,19 @@ class SideDrawer extends StatelessWidget {
               ),
             ),
             const NavigationDrawerDestination(
+              icon: Icon(Icons.mic_none),
+              selectedIcon: Icon(Icons.mic),
+              label: Text('Speak'),
+            ),
+            const NavigationDrawerDestination(
+              icon: Icon(Icons.headphones_outlined),
+              selectedIcon: Icon(Icons.headphones),
+              label: Text('Recordings'),
+            ),
+            const NavigationDrawerDestination(
               icon: Icon(Icons.timeline_outlined),
               selectedIcon: Icon(Icons.timeline),
-              label: Text('Timeline'),
+              label: Text('Written'),
             ),
             const NavigationDrawerDestination(
               icon: Icon(Icons.calendar_today_outlined),

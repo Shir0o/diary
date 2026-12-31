@@ -76,6 +76,10 @@ class AppTheme {
     }
   }
 
+  /// The accent, deep enough for white text on it (WCAG AA).
+  static Color getDeepAccentColor(String palette) =>
+      Color.lerp(getPrimaryColor(palette), Colors.black, 0.45)!;
+
   static Gradient getAccentGradient(String palette) {
     return LinearGradient(
       colors: [getPrimaryColor(palette), getSecondaryColor(palette)],

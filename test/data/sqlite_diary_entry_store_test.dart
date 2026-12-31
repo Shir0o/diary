@@ -196,10 +196,12 @@ void main() {
       title: 'Voice recording',
       content: '',
       mood: '📝',
-      recordings: [recording.path],
+      recordings: [VoiceRecording(path: recording.path, seconds: 65)],
     );
     await store.upsertEntry(entry);
-    expect((await store.loadEntries()).single.recordings, [recording.path]);
+    final saved = (await store.loadEntries()).single.recordings.single;
+    expect(saved.path, recording.path);
+    expect(saved.seconds, 65);
 
     await store.permanentlyDeleteEntry(entry.id);
 

@@ -303,13 +303,16 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
   }
 
   Iterable<String> _attachmentPathsFromRow(Map<String, Object?> row) {
+    final recordings = row['recordings'];
     return [
-      for (final column in ['image_urls', 'recordings'])
-        ..._pathsFromJson(row[column]),
+      ..._imageUrlsFromJson(row['image_urls']),
+      if (recordings is String)
+        for (final item in VoiceRecording.listFromJson(jsonDecode(recordings)))
+          item.path,
     ];
   }
 
-  Iterable<String> _pathsFromJson(Object? raw) {
+  Iterable<String> _imageUrlsFromJson(Object? raw) {
     if (raw is! String) return const [];
     try {
       return (jsonDecode(raw) as List<dynamic>).map((item) => item as String);
@@ -812,9 +815,9 @@ class SqliteDiaryEntryStore implements DiaryEntryStore {
       imageUrls: (jsonDecode(row['image_urls']! as String) as List<dynamic>)
           .map((item) => item as String)
           .toList(),
-      recordings: (jsonDecode(row['recordings']! as String) as List<dynamic>)
-          .map((item) => item as String)
-          .toList(),
+      recordings: VoiceRecording.listFromJson(
+        jsonDecode(row['recordings']! as String),
+      ),
       tags: (jsonDecode(row['tags']! as String) as List<dynamic>)
           .map((item) => item as String)
           .toList(),

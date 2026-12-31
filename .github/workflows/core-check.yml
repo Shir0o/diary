@@ -88,7 +88,18 @@ jobs:
       - name: Print screenshots
         if: always()
         run: |
-          for f in $(find . -name 'shot-*.png' | sort); do echo "PNG-BEGIN $(basename $f)"; convert "$f" -resize 540x -colors 128 png8:/tmp/s.png || cp "$f" /tmp/s.png; base64 -w 200 /tmp/s.png; echo PNG-END; done
+          python3 -m pip install -q pillow 2>&1 | tail -1
+          python3 - <<'PY'
+          import base64, glob, io
+          from PIL import Image
+          for f in sorted(set(glob.glob('**/shot-*.png', recursive=True))):
+              im = Image.open(f).convert('RGB'); im.thumbnail((540, 1200))
+              b = io.BytesIO(); im.save(b, 'JPEG', quality=80)
+              t = base64.b64encode(b.getvalue()).decode()
+              print('IMG-BEGIN', f)
+              for i in range(0, len(t), 200): print('IMG', t[i:i+200])
+              print('IMG-END')
+          PY
 
       - name: Upload screenshots and logs
         if: always()

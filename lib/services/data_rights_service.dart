@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/diary_entry_store.dart';
 import '../data/purged_entry_log.dart';
 import '../data/sqlite_diary_entry_store.dart';
+import '../models/diary_entry.dart';
 import 'attachment_cleanup.dart';
 import 'backup_key_store.dart';
 import 'drive_service.dart';
@@ -101,7 +102,7 @@ class DataRightsService {
     }
 
     var recordingIndex = 0;
-    for (final path in entries.expand((entry) => entry.recordings).toSet()) {
+    for (final path in entries.expand(_recordingPaths).toSet()) {
       final recording = File(path);
       if (!await recording.exists()) continue;
       final name = 'recordings/${recordingIndex++}_${p.basename(path)}';
@@ -112,6 +113,9 @@ class DataRightsService {
     await file.writeAsBytes(bytes, flush: true);
     return file;
   }
+
+  Iterable<String> _recordingPaths(DiaryEntry entry) =>
+      entry.recordings.map((recording) => recording.path);
 
   /// Shares the plaintext export, then deletes the temporary ZIP.
   Future<void> shareFile(File file) async {
@@ -138,7 +142,7 @@ class DataRightsService {
 
     final entries = await store.loadEntries();
     final localPaths = entries
-        .expand((entry) => [...entry.imageUrls, ...entry.recordings])
+        .expand((entry) => [...entry.imageUrls, ..._recordingPaths(entry)])
         .where((path) => !isRemoteImagePath(path))
         .toSet();
     await deleteLocalImageFiles(localPaths);

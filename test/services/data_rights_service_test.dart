@@ -111,7 +111,10 @@ void main() {
         title: 'With recording',
         content: '',
         mood: '😊',
-        recordings: [recording.path, '${tempDir.path}/missing.m4a'],
+        recordings: [
+          VoiceRecording(path: recording.path, seconds: 1),
+          VoiceRecording(path: '${tempDir.path}/missing.m4a', seconds: 1),
+        ],
       ),
     ]);
     final service = DataRightsService(

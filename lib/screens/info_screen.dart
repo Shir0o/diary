@@ -31,14 +31,19 @@ class InfoScreen extends StatelessWidget {
       isLoading: isLoading,
       sections: const [
         InfoSection(
+          title: 'Recording yourself',
+          body:
+              'Tap the microphone on Speak, talk, and tap again to save. Recordings keeps your voice as you spoke it; nothing is transcribed. Open a recording to share or delete it.',
+        ),
+        InfoSection(
           title: 'Writing entries',
           body:
-              'Use the add button to write a new entry. Tap an existing entry to edit its text.',
+              'Use the add button on Written to write a new entry. Tap an existing entry to edit its text.',
         ),
         InfoSection(
           title: 'Reviewing your diary',
           body:
-              'Timeline shows entries by date. Calendar filters entries by the selected day. Analytics summarizes entry count, streaks, mood, and weekly activity.',
+              'Written shows your written entries by date. Calendar filters entries by the selected day. Analytics summarizes entry count, streaks, mood, and weekly activity.',
         ),
         InfoSection(
           title: 'Backup and privacy',

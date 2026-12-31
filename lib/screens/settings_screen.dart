@@ -448,6 +448,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 _buildActionItem(
                                   brightness,
                                   palette,
+                                  icon: Icons.analytics_outlined,
+                                  title: 'Analytics',
+                                  onTap: () => widget.onNavigateToScreen?.call(
+                                    'analytics',
+                                  ),
+                                ),
+                                const Divider(height: 1),
+                                _buildActionItem(
+                                  brightness,
+                                  palette,
                                   icon: Icons.photo_library_outlined,
                                   title: 'Media Gallery',
                                   onTap: () =>

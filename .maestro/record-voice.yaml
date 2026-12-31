@@ -1,4 +1,4 @@
-# Record a voice note, save it with an entry, and play it back.
+# Record your voice, name it, and play it back from Recordings.
 appId: com.shir0o.diary
 ---
 - launchApp:
@@ -21,31 +21,35 @@ appId: com.shir0o.diary
     direction: DOWN
 - tapOn: "Get Started"
 
-- tapOn: "Write First Entry"
-- scrollUntilVisible:
-    element: "Record.*Keep your voice.*"
-    direction: DOWN
-- tapOn: "Record.*Keep your voice.*"
+- takeScreenshot: core-check/shot-a-home
+- tapOn: "Record in Spanish"
 - extendedWaitUntil:
-    visible: "Stop recording.*0:0[2-9].*"
+    visible: "0:0[2-9]"
     timeout: 20000
-- takeScreenshot: shot-1-recording
-- tapOn: "Stop recording.*"
+- takeScreenshot: core-check/shot-b-recording
+- tapOn: "Stop recording"
 - extendedWaitUntil:
-    visible: "0:0[1-9]"
+    visible: "What did you talk about.*"
     timeout: 20000
-- takeScreenshot: shot-2-recorded
-- tapOn: "Save(\nSave)?"
+- inputText: "El mercado"
+- tapOn: "Save name"
 
+- tapOn: "Recordings"
 - extendedWaitUntil:
-    visible: ".*Voice recording.*"
+    visible: ".*El mercado.*"
     timeout: 20000
-- tapOn: ".*Voice recording.*"
-- scrollUntilVisible:
-    element: "Play recording"
-    direction: DOWN
+- takeScreenshot: core-check/shot-c-recordings
 - tapOn: "Play recording"
 - extendedWaitUntil:
-    visible: "0:0[1-9] / 0:0[1-9]"
+    visible: ".*0:0[1-9] / 0:0[1-9].*"
     timeout: 20000
-- takeScreenshot: shot-3-detail
+- tapOn: "Speak"
+- extendedWaitUntil:
+    visible: "Last recording"
+    timeout: 20000
+- takeScreenshot: core-check/shot-d-last
+- tapOn: "Written"
+- extendedWaitUntil:
+    visible: "Write First Entry"
+    timeout: 20000
+- takeScreenshot: core-check/shot-e-written

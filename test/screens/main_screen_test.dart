@@ -4,9 +4,13 @@ import 'package:diary/data/sqlite_diary_entry_store.dart';
 import 'package:diary/main.dart';
 import 'package:diary/models/diary_entry.dart';
 import 'package:diary/screens/calendar_screen.dart';
+import 'package:diary/screens/entry_detail_screen.dart';
 import 'package:diary/screens/info_screen.dart';
 import 'package:diary/screens/media_screen.dart';
+import 'package:diary/screens/recordings_screen.dart';
 import 'package:diary/screens/settings_screen.dart';
+import 'package:diary/screens/speak_screen.dart';
+import 'package:diary/screens/timeline_screen.dart';
 import 'package:diary/services/auth_service.dart';
 import 'package:diary/services/security_service.dart';
 import 'package:diary/services/theme_service.dart';
@@ -117,7 +121,7 @@ void main() {
     );
   }
 
-  testWidgets('drawer navigates to Media and back to Timeline', (tester) async {
+  testWidgets('drawer navigates to Media and back to Written', (tester) async {
     await tester.pumpWidget(createApp());
     await tester.pumpAndSettle();
 
@@ -135,6 +139,53 @@ void main() {
     expect(find.text('Diary'), findsOneWidget);
   });
 
+  testWidgets('recordings and written entries stay in their own tabs', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      DiaryApp(
+        entryStore: InMemoryDiaryEntryStore([
+          ...testEntries,
+          DiaryEntry(
+            id: 'spoken',
+            date: DateTime(2026, 4, 25, 9),
+            title: 'El mercado',
+            content: '',
+            mood: '🎙️',
+            recordings: const [VoiceRecording(path: 'gone.m4a', seconds: 65)],
+          ),
+        ]),
+        authService: authService,
+        securityService: mockSecurityService,
+        themeService: mockThemeService,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SpeakScreen), findsOneWidget);
+    expect(find.text('El mercado'), findsOneWidget);
+
+    await tester.tap(find.text('🎧'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RecordingsScreen), findsOneWidget);
+    expect(find.text('El mercado'), findsOneWidget);
+    expect(find.text('Coffee Break'), findsNothing);
+
+    await tester.tap(find.text('📖'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimelineScreen), findsOneWidget);
+    expect(find.text('El mercado'), findsNothing);
+    expect(find.text('Coffee Break'), findsOneWidget);
+
+    // Search covers both, and opens a recording to listen, not to edit.
+    await tester.tap(find.byIcon(Icons.search));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'mercado');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('El mercado'));
+    await tester.pumpAndSettle();
+    expect(find.byType(EntryDetailScreen), findsOneWidget);
+  });
+
   testWidgets('drawer navigates to Help and About screens', (tester) async {
     await tester.pumpWidget(createApp());
     await tester.pumpAndSettle();
@@ -148,15 +199,15 @@ void main() {
     expect(find.text('Help'), findsOneWidget);
     expect(find.text('Writing entries'), findsOneWidget);
 
-    // Help and About return to Settings, not Timeline (see main.dart).
+    // Help and About return to Settings, not Speak (see main.dart).
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
     expect(find.byType(SettingsScreen), findsOneWidget);
 
-    // Back out of Settings to Timeline so the drawer is reachable again.
+    // Back out of Settings to Speak so the drawer is reachable again.
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
-    expect(find.text('Diary'), findsOneWidget);
+    expect(find.byType(SpeakScreen), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.menu));
     await tester.pumpAndSettle();
@@ -180,7 +231,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Diary App'), findsOneWidget);
-    expect(find.text('Timeline'), findsWidgets);
+    expect(find.text('Speak'), findsWidgets);
+    expect(find.text('Recordings'), findsWidgets);
+    expect(find.text('Written'), findsWidgets);
     expect(find.text('Calendar'), findsWidgets);
     expect(find.text('Analytics'), findsWidgets);
     expect(find.text('Settings'), findsWidgets);
@@ -200,7 +253,7 @@ void main() {
     expect(find.text('Calendar'), findsWidgets);
     expect(find.byType(CalendarScreen), findsOneWidget);
 
-    // Tap back arrow to return to Timeline, then navigate to Analytics via drawer
+    // Tap back arrow to return to Written, then navigate to Analytics via drawer
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
 
@@ -248,7 +301,7 @@ void main() {
     },
   );
 
-  testWidgets('system back button on non-timeline screen returns to timeline', (
+  testWidgets('system back returns to the tab, then to Speak', (
     tester,
   ) async {
     await tester.pumpWidget(createApp());
@@ -266,11 +319,15 @@ void main() {
     await widgetsBinding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    // Verify back on Timeline
+    // Verify back on Written
     expect(find.text('Diary'), findsOneWidget);
+
+    await widgetsBinding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(SpeakScreen), findsOneWidget);
   });
 
-  testWidgets('tapping back arrow on non-timeline screen returns to timeline', (
+  testWidgets('tapping the back arrow on Settings returns to Speak', (
     tester,
   ) async {
     await tester.pumpWidget(createApp());
@@ -287,8 +344,8 @@ void main() {
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
 
-    // Verify back on Timeline
-    expect(find.text('Diary'), findsOneWidget);
+    // Verify back on Speak
+    expect(find.byType(SpeakScreen), findsOneWidget);
   });
 
   testWidgets('shows a privacy cover while inactive when the lock is on', (

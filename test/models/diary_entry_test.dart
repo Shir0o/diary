@@ -56,11 +56,13 @@ void main() {
         title: 'Voice recording',
         content: '',
         mood: '😊',
-        recordings: const ['voice.m4a'],
+        recordings: const [VoiceRecording(path: 'voice.m4a', seconds: 65)],
       );
       final json = entry.toJson();
 
-      expect(DiaryEntry.fromJson(json).recordings, ['voice.m4a']);
+      final recording = DiaryEntry.fromJson(json).recordings.single;
+      expect(recording.path, 'voice.m4a');
+      expect(recording.seconds, 65);
       expect(DiaryEntry.fromJson(json..remove('recordings')).recordings, []);
     });
 

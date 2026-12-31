@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
@@ -16,21 +15,13 @@ import '../config/app_strings.dart';
 import '../services/attachment_cleanup.dart';
 import '../services/location_service.dart';
 import '../services/speech_service.dart';
-import '../services/voice_player.dart';
-import '../services/voice_recorder.dart';
 import '../widgets/location_selection_sheet.dart';
-import '../widgets/recording_tile.dart';
 
 class NewEntryScreen extends StatefulWidget {
   final DiaryEntry? entry;
   final List<String> existingTags;
   final LocationService? locationService;
   final SpeechService? speechService;
-  final VoiceRecorder? voiceRecorder;
-  final VoicePlayer Function() createVoicePlayer;
-
-  /// Where new voice recordings are saved. Defaults to the app's documents.
-  final Future<Directory> Function() recordingsParent;
   final DateTime? initialDate;
 
   const NewEntryScreen({
@@ -39,9 +30,6 @@ class NewEntryScreen extends StatefulWidget {
     this.existingTags = const [],
     this.locationService,
     this.speechService,
-    this.voiceRecorder,
-    this.createVoicePlayer = JustAudioVoicePlayer.new,
-    this.recordingsParent = getApplicationDocumentsDirectory,
     this.initialDate,
   });
 
@@ -87,17 +75,6 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
   late final SpeechService _speechService;
   bool _isSavingOrDiscarding = false;
 
-  // Voice recordings
-  late List<String> _recordings;
-  late final Set<String> _originalRecordings;
-  final Set<String> _addedRecordingPaths = {};
-  late final VoiceRecorder _voiceRecorder;
-  late final AppLifecycleListener _lifecycleListener;
-  String? _activeRecordingPath;
-  bool _isStartingRecording = false;
-  Timer? _recordingTimer;
-  Duration _recordingElapsed = Duration.zero;
-
   // Dictation variables
   bool _isListening = false;
   bool _isDictating = false;
@@ -122,11 +99,6 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
     _tags = List.from(widget.entry?.tags ?? []);
     _imageUrls = List.from(widget.entry?.imageUrls ?? []);
     _originalImageUrls = _imageUrls.toSet();
-    _recordings = List.from(widget.entry?.recordings ?? []);
-    _originalRecordings = _recordings.toSet();
-    _voiceRecorder = widget.voiceRecorder ?? DeviceVoiceRecorder();
-    // The microphone goes silent in the background, so keep what was recorded.
-    _lifecycleListener = AppLifecycleListener(onPause: _stopRecording);
 
     _titleController.addListener(_onFieldChanged);
     _controller.addListener(_onFieldChanged);
@@ -143,13 +115,6 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
       _isDictating = false;
       _speechService.stopListening();
     }
-    _recordingTimer?.cancel();
-    _lifecycleListener.dispose();
-    unawaited(
-      _activeRecordingPath == null
-          ? _voiceRecorder.dispose()
-          : _voiceRecorder.stop().whenComplete(_voiceRecorder.dispose),
-    );
     _titleController.removeListener(_onFieldChanged);
     _controller.removeListener(_onFieldChanged);
     _locationController.removeListener(_onFieldChanged);
@@ -186,11 +151,7 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
         if (didPop) return;
         final shouldDiscard = await _showUnsavedChangesDialog();
         if (shouldDiscard && context.mounted) {
-          await _stopRecording();
-          await deleteLocalImageFiles([
-            ..._addedImagePaths,
-            ..._addedRecordingPaths,
-          ]);
+          await deleteLocalImageFiles(_addedImagePaths);
           if (!context.mounted) return;
           setState(() {
             _isSavingOrDiscarding = true;
@@ -283,20 +244,13 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () async {
-                          await _stopRecording();
-                          if (!mounted) return;
                           final entry = _buildEntry();
-                          final keptFiles = {
-                            ...entry.imageUrls,
-                            ...entry.recordings,
-                          };
+                          final keptImages = entry.imageUrls.toSet();
                           await deleteLocalImageFiles(
                             [
                               ..._addedImagePaths,
                               ..._originalImageUrls,
-                              ..._addedRecordingPaths,
-                              ..._originalRecordings,
-                            ].where((path) => !keptFiles.contains(path)),
+                            ].where((path) => !keptImages.contains(path)),
                           );
                           if (!mounted) return;
                           setState(() {
@@ -615,7 +569,6 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                             ),
                           ),
                         ),
-                      ..._buildRecordingSection(brightness),
                       const SizedBox(height: 20),
 
                       // Media Section
@@ -940,97 +893,6 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
     );
   }
 
-  List<Widget> _buildRecordingSection(Brightness brightness) {
-    final isRecording = _activeRecordingPath != null;
-    final canStart = !_isListening && !_isDictating;
-    final cardColor = AppTheme.getCardBackground(brightness, 'lilac');
-    return [
-      if (isRecording || canStart)
-        Semantics(
-          button: true,
-          child: Material(
-            color: Colors.transparent,
-            child: Ink(
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: isRecording
-                      ? const Color(0xFFE0517A)
-                      : AppTheme.getHairlineColor(brightness),
-                ),
-              ),
-              child: InkWell(
-                key: const Key('record-button'),
-                borderRadius: BorderRadius.circular(16),
-                onTap: isRecording ? _stopRecording : _startRecording,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFE0517A),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          isRecording
-                              ? Icons.stop_rounded
-                              : Icons.fiber_manual_record,
-                          size: 20,
-                          color: Colors.white,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              isRecording
-                                  ? AppStrings.recordingStop
-                                  : AppStrings.recordingPrompt,
-                              style: safeGoogleFont(
-                                'Quicksand',
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.getHeadingColor(brightness),
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              isRecording
-                                  ? '${AppStrings.recordingActive} '
-                                        '${formatRecordingTime(_recordingElapsed)}'
-                                  : AppStrings.recordingHint,
-                              style: safeGoogleFont(
-                                'Quicksand',
-                                fontSize: 12,
-                                color: AppTheme.getMutedColor(brightness),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      for (final path in _recordings)
-        RecordingTile(
-          key: ValueKey(path),
-          path: path,
-          createPlayer: widget.createVoicePlayer,
-          onRemove: () => setState(() => _recordings.remove(path)),
-        ),
-    ];
-  }
-
   Widget _buildMoodButton(String emoji, String key) {
     final theme = Theme.of(context);
     final isSelected =
@@ -1298,18 +1160,19 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
   DiaryEntry _buildEntry() {
     final content = _controller.text.trim();
     final existingEntry = widget.entry;
+    final recordings = existingEntry?.recordings ?? const <VoiceRecording>[];
 
     return DiaryEntry(
       id: existingEntry?.id ?? const Uuid().v4(),
       date: _entryDate,
-      title: content.isEmpty && _recordings.isNotEmpty
-          ? AppStrings.recordingTitle
+      title: content.isEmpty && recordings.isNotEmpty
+          ? existingEntry!.title
           : _titleFromContent(content),
       content: content,
       mood: _mood,
       location: _emptyToNull(_locationController.text),
       imageUrls: _imageUrls,
-      recordings: _recordings,
+      recordings: recordings,
       tags: _tags,
       updatedAt: DateTime.now(),
     );
@@ -1381,71 +1244,6 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
         );
       }
     }
-  }
-
-  Future<void> _startRecording() async {
-    if (_isStartingRecording || _activeRecordingPath != null) return;
-    _isStartingRecording = true;
-    try {
-      final parent = await widget.recordingsParent();
-      final directory = Directory(p.join(parent.path, recordingsDirectoryName));
-      await directory.create(recursive: true);
-      final stamp = DateFormat('yyyy-MM-dd-HHmmss').format(DateTime.now());
-      final path = p.join(directory.path, 'diary-recording-$stamp.m4a');
-      _addedRecordingPaths.add(path);
-      final started = await _voiceRecorder.start(path);
-      if (!mounted) {
-        // Closed while the microphone was starting.
-        await _voiceRecorder.stop();
-        await deleteLocalImageFiles([path]);
-        return;
-      }
-      if (!started) {
-        _showRecordingError(AppStrings.recordingNoAccess);
-        return;
-      }
-      setState(() {
-        _activeRecordingPath = path;
-        _recordingElapsed = Duration.zero;
-      });
-      _recordingTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-        setState(() => _recordingElapsed = Duration(seconds: timer.tick));
-      });
-    } catch (e) {
-      debugPrint('Could not start recording (${e.runtimeType}).');
-      if (mounted) _showRecordingError(AppStrings.recordingFailed);
-    } finally {
-      _isStartingRecording = false;
-    }
-  }
-
-  /// Finishes the current recording, if any, and adds it to the entry.
-  Future<void> _stopRecording() async {
-    final path = _activeRecordingPath;
-    if (path == null) return;
-    _activeRecordingPath = null;
-    _recordingTimer?.cancel();
-    var saved = false;
-    try {
-      await _voiceRecorder.stop();
-      saved = File(path).existsSync();
-    } catch (e) {
-      debugPrint('Could not finish recording (${e.runtimeType}).');
-    }
-    if (!mounted) return;
-    setState(() {
-      if (saved) _recordings.add(path);
-    });
-    if (!saved) _showRecordingError(AppStrings.recordingFailed);
-  }
-
-  void _showRecordingError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: Theme.of(context).colorScheme.error,
-      ),
-    );
   }
 
   Future<void> _pickDateTime() async {
@@ -1719,7 +1517,6 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
 
   bool _hasUnsavedChanges() {
     if (_isSavingOrDiscarding) return false;
-    if (_activeRecordingPath != null) return true;
     final currentContent = _controller.text;
     final currentLocation = _locationController.text;
     final currentMood = _mood;
@@ -1739,7 +1536,6 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
           isLocationNotEmpty ||
           isTagsNotEmpty ||
           isImagesNotEmpty ||
-          _recordings.isNotEmpty ||
           isMoodChanged ||
           isDateChanged;
     } else {
@@ -1762,8 +1558,7 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
           isMoodChanged ||
           isDateChanged ||
           isTagsChanged ||
-          isImagesChanged ||
-          !_areListsEqual(_recordings, existingEntry.recordings);
+          isImagesChanged;
     }
   }
 
@@ -1930,8 +1725,6 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
   }
 
   Future<void> _toggleDictation() async {
-    // Dictation and recording can't share the microphone.
-    if (_activeRecordingPath != null) return;
     if (_isDictating) {
       setState(() {
         _isDictating = false;

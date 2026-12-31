@@ -73,7 +73,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Diary App'), findsOneWidget);
-    expect(find.text('Timeline'), findsOneWidget);
+    expect(find.text('Speak'), findsOneWidget);
+    expect(find.text('Recordings'), findsOneWidget);
+    expect(find.text('Written'), findsOneWidget);
     expect(find.text('Calendar'), findsOneWidget);
   });
 }

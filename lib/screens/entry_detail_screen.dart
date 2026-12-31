@@ -443,8 +443,12 @@ class EntryDetailScreen extends StatelessWidget {
                           height: 1.65,
                         ),
                       ),
-                      for (final path in entry.recordings)
-                        RecordingTile(key: ValueKey(path), path: path),
+                      for (final recording in entry.recordings)
+                        RecordingTile(
+                          key: ValueKey(recording.path),
+                          recording: recording,
+                          onShare: shareRecording,
+                        ),
                       const SizedBox(height: 32),
 
                       // Action Buttons
