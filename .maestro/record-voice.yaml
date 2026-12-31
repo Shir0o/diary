@@ -29,10 +29,12 @@ appId: com.shir0o.diary
 - extendedWaitUntil:
     visible: "Stop recording.*0:0[2-9].*"
     timeout: 20000
+- takeScreenshot: shot-1-recording
 - tapOn: "Stop recording.*"
 - extendedWaitUntil:
     visible: "0:0[1-9]"
     timeout: 20000
+- takeScreenshot: shot-2-recorded
 - tapOn: "Save(\nSave)?"
 
 - extendedWaitUntil:
@@ -46,3 +48,4 @@ appId: com.shir0o.diary
 - extendedWaitUntil:
     visible: "0:0[1-9] / 0:0[1-9]"
     timeout: 20000
+- takeScreenshot: shot-3-detail

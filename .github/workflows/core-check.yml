@@ -85,8 +85,13 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash tool/ci/core-check.sh build/app/outputs/flutter-apk/app-release.apk com.shir0o.diary
 
+      - name: Print screenshots
+        if: always()
+        run: |
+          for f in $(find . -name 'shot-*.png' | sort); do echo "PNG-BEGIN $(basename $f)"; convert "$f" -resize 540x -colors 128 png8:/tmp/s.png || cp "$f" /tmp/s.png; base64 -w 200 /tmp/s.png; echo PNG-END; done
+
       - name: Upload screenshots and logs
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: core-check
