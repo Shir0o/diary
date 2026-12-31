@@ -558,7 +558,7 @@ void main() {
               title: 'El mercado y mi familia',
               content: '',
               mood: '🎙️',
-              recordings: const [VoiceRecording(path: 'gone', seconds: 65)],
+              recordings: const [VoiceRecording(path: 'pubspec.yaml', seconds: 134)],
             ),
           );
           final overflowErrors = captureOverflowErrors();
@@ -572,6 +572,7 @@ void main() {
             textScaleFactor: scale,
             tab: tab,
           );
+          await captureGolden(tester, 'zz_${name}_${brightness.name}_${size.width.toInt()}');
           await expectScreenGuidelines(
             tester,
             label: label,
