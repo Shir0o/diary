@@ -155,20 +155,22 @@ void main() {
     expect(old.existsSync(), isFalse);
   });
 
-  testWidgets('explains a refused microphone and a failed start', (
-    tester,
-  ) async {
+  testWidgets('explains a refused microphone', (tester) async {
     recorder.allowed = false;
     await openEditor(tester);
     await tapRecord(tester);
+
     expect(find.text(AppStrings.recordingNoAccess), findsOneWidget);
     expect(find.text(AppStrings.recordingPrompt), findsOneWidget);
+  });
 
-    await tester.pumpAndSettle(const Duration(seconds: 5));
+  testWidgets('explains a recording that could not start', (tester) async {
     recorder.fails = true;
+    await openEditor(tester);
     await tapRecord(tester);
-    await tester.pumpAndSettle();
+
     expect(find.text(AppStrings.recordingFailed), findsOneWidget);
+    expect(find.text(AppStrings.recordingPrompt), findsOneWidget);
   });
 
   testWidgets('an entry shows its recordings', (tester) async {

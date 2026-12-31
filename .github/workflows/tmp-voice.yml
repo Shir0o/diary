@@ -16,7 +16,7 @@ jobs:
       - run: dart format .
       - name: patch
         run: |
-          git add -A -- . ':!.env'
+          git add -A
           echo "PATCH-BEGIN"; git diff --cached --binary | gzip -9 | base64 -w 200; echo "PATCH-END"
       - name: analyze
         if: always()
