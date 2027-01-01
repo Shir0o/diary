@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:diary/screens/new_entry_screen.dart';
 import 'package:diary/models/diary_entry.dart';
+import 'package:diary/widgets/attachment_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -29,7 +30,7 @@ void main() {
 
     // Verify it builds, text field and images layout render
     expect(find.text('Content'), findsOneWidget);
-    expect(find.byType(Image), findsWidgets);
+    expect(find.byType(AttachmentImage), findsOneWidget);
   });
 
   testWidgets('removing an existing photo and saving deletes the file', (

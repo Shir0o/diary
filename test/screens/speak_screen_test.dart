@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:diary/config/app_strings.dart';
 import 'package:diary/models/diary_entry.dart';
 import 'package:diary/screens/speak_screen.dart';
+import 'package:diary/services/attachment_vault.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -14,12 +16,18 @@ void main() {
   late List<DiaryEntry> saved;
 
   setUp(() {
+    AttachmentVault.configuredKey = base64.encode(
+      List<int>.generate(32, (i) => i + 1),
+    );
     dir = Directory.systemTemp.createTempSync('speak_screen');
     recorder = FakeVoiceRecorder();
     saved = [];
   });
 
-  tearDown(() => dir.deleteSync(recursive: true));
+  tearDown(() {
+    AttachmentVault.configuredKey = null;
+    dir.deleteSync(recursive: true);
+  });
 
   Future<void> openScreen(WidgetTester tester) => tester.pumpWidget(
     MaterialApp(
@@ -59,6 +67,12 @@ void main() {
 
     await tester.tap(stopButton);
     await tester.pumpAndSettle();
+    expect(
+      AttachmentCipher.isEncryptedPayload(
+        File(recorder.path!).readAsBytesSync(),
+      ),
+      isTrue,
+    );
     expect(saved.single.title, AppStrings.recordingDefaultTitle);
     expect(saved.single.content, isEmpty);
     expect(saved.single.recordings.single.path, recorder.path);

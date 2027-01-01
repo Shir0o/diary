@@ -534,6 +534,159 @@ void main() {
     );
   });
 
+  testWidgets(
+    'Delete all data offers local-only deletion when remote delete fails',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      authService = AuthService(
+        googleSignIn: mockGoogleSignIn,
+        initialUser: mockAccount,
+      );
+      final drive = MockDriveService();
+      when(() => drive.keyStore).thenReturn(InMemoryBackupKeyStore());
+      when(
+        () => mockDataRightsService.deleteAllData(
+          store: mockEntryStore,
+          driveService: drive,
+        ),
+      ).thenAnswer(
+        (_) async => throw RemoteBackupDeleteException(Exception('offline')),
+      );
+      when(
+        () => mockDataRightsService.deleteAllData(
+          store: mockEntryStore,
+          driveService: drive,
+          deleteRemote: false,
+        ),
+      ).thenAnswer((_) async {});
+
+      var syncCompleted = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SettingsScreen(
+            onBackPressed: () {},
+            authService: authService,
+            securityService: mockSecurityService,
+            themeService: mockThemeService,
+            entryStore: mockEntryStore,
+            dataRightsService: mockDataRightsService,
+            driveService: drive,
+            onSyncCompleted: () => syncCompleted = true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Delete all data'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Google Drive backup not deleted'), findsOneWidget);
+      expect(find.textContaining('reconnect'), findsOneWidget);
+      expect(find.textContaining('Delete local data only'), findsOneWidget);
+      verifyNever(() => mockThemeService.clearUserName());
+
+      await tester.tap(find.text('Delete local data only'));
+      await tester.pumpAndSettle();
+
+      verify(
+        () => mockDataRightsService.deleteAllData(
+          store: mockEntryStore,
+          driveService: drive,
+          deleteRemote: false,
+        ),
+      ).called(1);
+      verify(() => mockThemeService.clearUserName()).called(1);
+      expect(syncCompleted, isTrue);
+      expect(
+        find.textContaining('All data on this device deleted'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('cancelling local-only deletion keeps local data', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    authService = AuthService(
+      googleSignIn: mockGoogleSignIn,
+      initialUser: mockAccount,
+    );
+    final drive = MockDriveService();
+    when(() => drive.keyStore).thenReturn(InMemoryBackupKeyStore());
+    when(
+      () => mockDataRightsService.deleteAllData(
+        store: mockEntryStore,
+        driveService: drive,
+      ),
+    ).thenAnswer(
+      (_) async => throw RemoteBackupDeleteException(Exception('offline')),
+    );
+
+    await tester.pumpWidget(createWidgetUnderTest(driveService: drive));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete all data'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Google Drive backup not deleted'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    verifyNever(
+      () => mockDataRightsService.deleteAllData(
+        store: mockEntryStore,
+        driveService: drive,
+        deleteRemote: false,
+      ),
+    );
+    verifyNever(() => mockThemeService.clearUserName());
+  });
+
+  testWidgets('other delete failures do not offer local-only deletion', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    authService = AuthService(
+      googleSignIn: mockGoogleSignIn,
+      initialUser: mockAccount,
+    );
+    final drive = MockDriveService();
+    when(() => drive.keyStore).thenReturn(InMemoryBackupKeyStore());
+    when(
+      () => mockDataRightsService.deleteAllData(
+        store: mockEntryStore,
+        driveService: drive,
+      ),
+    ).thenAnswer((_) async => throw Exception('local failure'));
+
+    await tester.pumpWidget(createWidgetUnderTest(driveService: drive));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete all data'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Google Drive backup not deleted'), findsNothing);
+    expect(
+      find.text('Could not delete all data. Please try again.'),
+      findsOneWidget,
+    );
+    verifyNever(() => mockThemeService.clearUserName());
+  });
+
   for (final failures in [2, 3]) {
     testWidgets('plaintext fallback notice after $failures failures', (
       tester,

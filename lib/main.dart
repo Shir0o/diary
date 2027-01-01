@@ -26,6 +26,7 @@ import 'screens/entry_detail_screen.dart';
 import 'models/diary_entry.dart';
 import 'widgets/side_drawer.dart';
 import 'services/auth_service.dart';
+import 'services/attachment_vault.dart';
 import 'services/data_rights_service.dart';
 import 'services/drive_service.dart';
 import 'services/encryption_service.dart';
@@ -62,11 +63,17 @@ Future<void> _launch() async {
       encryptedDatabaseExists:
           await SqliteDiaryEntryStore.encryptedDatabaseExists(),
     );
+    AttachmentVault.configuredKey = encryptionKey;
     _unlockFailures = 0;
     entryStore = SqliteDiaryEntryStore(encryptionKey: encryptionKey);
     // Open (and migrate) before the UI starts, so a database that can't be
     // read shows the recovery screen instead of an endless spinner.
     if (SqliteDiaryEntryStore.supportsSqlCipher) await entryStore.open();
+    try {
+      await AttachmentVault.shared.migrateLegacyAttachments();
+    } catch (error) {
+      debugPrint('Could not migrate legacy attachments: $error');
+    }
   } on KeyLostException {
     runApp(
       StorageRecoveryApp(

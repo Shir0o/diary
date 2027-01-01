@@ -2,22 +2,28 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
 import '../config/app_strings.dart';
 import '../config/app_theme.dart';
 import '../helpers/font_helper.dart';
 import '../models/diary_entry.dart';
+import '../services/attachment_vault.dart';
 import '../services/voice_player.dart';
 
 /// Formats [seconds] as m:ss.
 String formatRecordingTime(int seconds) =>
     '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
 
-/// Opens the system share sheet with the recording's file.
+/// Opens the system share sheet with the decoded recording file.
 Future<void> shareRecording(String path) async {
+  final bytes = await AttachmentVault.shared.readBytes(path);
   await SharePlus.instance.share(
-    ShareParams(files: [XFile(path, mimeType: 'audio/mp4')]),
+    ShareParams(
+      files: [XFile.fromData(bytes, mimeType: 'audio/mp4')],
+      fileNameOverrides: [p.basename(path)],
+    ),
   );
 }
 
@@ -32,6 +38,7 @@ class RecordingTile extends StatefulWidget {
   final VoidCallback? onTap;
   final Future<void> Function(String path)? onShare;
   final VoicePlayer Function() createPlayer;
+  final AttachmentVault? vault;
 
   const RecordingTile({
     super.key,
@@ -41,6 +48,7 @@ class RecordingTile extends StatefulWidget {
     this.onTap,
     this.onShare,
     this.createPlayer = JustAudioVoicePlayer.new,
+    this.vault,
   });
 
   @override
@@ -55,9 +63,12 @@ class _RecordingTileState extends State<RecordingTile> {
   final List<StreamSubscription<Object?>> _subscriptions = [];
   int _position = 0;
   bool _isPlaying = false;
+  String? _temporaryPlaybackPath;
 
   /// The file isn't on this device (a synced entry) or can't be played.
   late bool _isUnavailable;
+
+  AttachmentVault get _vault => widget.vault ?? AttachmentVault.shared;
 
   @override
   void initState() {
@@ -80,6 +91,12 @@ class _RecordingTileState extends State<RecordingTile> {
   }
 
   Future<VoicePlayer> _openPlayer() async {
+    final playbackPath = await _vault.materializeForPlayback(
+      widget.recording.path,
+    );
+    if (playbackPath != widget.recording.path) {
+      _temporaryPlaybackPath = playbackPath;
+    }
     final player = _player = widget.createPlayer();
     _subscriptions.addAll([
       player.playing.listen((playing) => setState(() => _isPlaying = playing)),
@@ -87,8 +104,25 @@ class _RecordingTileState extends State<RecordingTile> {
         (position) => setState(() => _position = position.inSeconds),
       ),
     ]);
-    await player.load(widget.recording.path);
+    try {
+      await player.load(playbackPath);
+    } catch (_) {
+      _deleteTemporaryPlaybackFile();
+      rethrow;
+    }
     return player;
+  }
+
+  void _deleteTemporaryPlaybackFile() {
+    final path = _temporaryPlaybackPath;
+    _temporaryPlaybackPath = null;
+    if (path == null) return;
+    try {
+      final file = File(path);
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {
+      // Best-effort cleanup of the temporary playback copy.
+    }
   }
 
   @override
@@ -98,6 +132,7 @@ class _RecordingTileState extends State<RecordingTile> {
       subscription.cancel();
     }
     _player?.dispose();
+    _deleteTemporaryPlaybackFile();
     super.dispose();
   }
 

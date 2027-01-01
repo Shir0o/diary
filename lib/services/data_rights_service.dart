@@ -11,9 +11,21 @@ import '../data/purged_entry_log.dart';
 import '../data/sqlite_diary_entry_store.dart';
 import '../models/diary_entry.dart';
 import 'attachment_cleanup.dart';
+import 'attachment_vault.dart';
 import 'backup_key_store.dart';
 import 'drive_service.dart';
 import 'voice_recorder.dart';
+
+/// The remote Drive backup could not be deleted (for example offline or a
+/// revoked grant), so local data has not been touched yet.
+class RemoteBackupDeleteException implements Exception {
+  final Object cause;
+
+  const RemoteBackupDeleteException(this.cause);
+
+  @override
+  String toString() => 'RemoteBackupDeleteException: $cause';
+}
 
 /// Implements user-initiated data export and deletion (privacy rights flows).
 class DataRightsService {
@@ -34,6 +46,7 @@ class DataRightsService {
   final Future<Directory> Function()? _documentsDirectory;
   final Future<Directory> Function()? _databasesDirectory;
   final BackupKeyStore _backupKeyStore;
+  final AttachmentVault _attachmentVault;
 
   DataRightsService({
     Future<Directory> Function()? exportDirectory,
@@ -41,10 +54,12 @@ class DataRightsService {
     Future<Directory> Function()? documentsDirectory,
     Future<Directory> Function()? databasesDirectory,
     BackupKeyStore? backupKeyStore,
+    AttachmentVault? attachmentVault,
   }) : _exportDirectory = exportDirectory ?? getTemporaryDirectory,
        _backupKeyStore = backupKeyStore ?? BackupKeyStore(),
        _documentsDirectory = documentsDirectory,
        _databasesDirectory = databasesDirectory,
+       _attachmentVault = attachmentVault ?? AttachmentVault.shared,
        _shareFile =
            shareFile ??
            ((file) async {
@@ -98,7 +113,9 @@ class DataRightsService {
       final imageFile = File(path);
       if (!await imageFile.exists()) continue;
       final name = 'images/${imageIndex++}_${p.basename(path)}';
-      archive.add(ArchiveFile.bytes(name, await imageFile.readAsBytes()));
+      archive.add(
+        ArchiveFile.bytes(name, await _attachmentVault.readBytes(path)),
+      );
     }
 
     var recordingIndex = 0;
@@ -106,7 +123,9 @@ class DataRightsService {
       final recording = File(path);
       if (!await recording.exists()) continue;
       final name = 'recordings/${recordingIndex++}_${p.basename(path)}';
-      archive.add(ArchiveFile.bytes(name, await recording.readAsBytes()));
+      archive.add(
+        ArchiveFile.bytes(name, await _attachmentVault.readBytes(path)),
+      );
     }
 
     final bytes = ZipEncoder().encode(archive);
@@ -133,11 +152,17 @@ class DataRightsService {
   Future<void> deleteAllData({
     required DiaryEntryStore store,
     DriveService? driveService,
+    bool deleteRemote = true,
   }) async {
     // Delete the remote backup first so a failed network call cannot leave a
-    // cloud copy behind after local data has already been destroyed.
-    if (driveService != null) {
-      await driveService.deleteRemoteBackup();
+    // cloud copy behind after local data has already been destroyed. Callers
+    // can opt out only after explicitly warning that the cloud copy remains.
+    if (driveService != null && deleteRemote) {
+      try {
+        await driveService.deleteRemoteBackup();
+      } catch (error) {
+        throw RemoteBackupDeleteException(error);
+      }
     }
 
     final entries = await store.loadEntries();
@@ -231,6 +256,12 @@ class DataRightsService {
         }
       } catch (_) {
         // Best-effort sweep of the temporary directory.
+      }
+      try {
+        final playback = Directory(p.join(directory.path, 'diary_playback'));
+        if (await playback.exists()) await playback.delete(recursive: true);
+      } catch (_) {
+        // Best-effort cleanup of decrypted playback copies.
       }
     }
   }

@@ -13,8 +13,10 @@ import '../models/diary_entry.dart';
 import '../config/app_theme.dart';
 import '../config/app_strings.dart';
 import '../services/attachment_cleanup.dart';
+import '../services/attachment_vault.dart';
 import '../services/location_service.dart';
 import '../services/speech_service.dart';
+import '../widgets/attachment_image.dart';
 import '../widgets/location_selection_sheet.dart';
 
 class NewEntryScreen extends StatefulWidget {
@@ -615,8 +617,8 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                                                       ),
                                                 ),
                                           )
-                                        : Image.file(
-                                            File(_imageUrls.first),
+                                        : AttachmentImage(
+                                            path: _imageUrls.first,
                                             fit: BoxFit.cover,
                                             errorBuilder: (_, _, _) =>
                                                 CustomPaint(
@@ -1226,7 +1228,15 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
       final fileName =
           '${DateTime.now().millisecondsSinceEpoch}_${p.basename(pickedFile.path)}';
       final localPath = p.join(imagesDir.path, fileName);
-      await File(pickedFile.path).copy(localPath);
+      await AttachmentVault.shared.writeEncrypted(
+        localPath,
+        await File(pickedFile.path).readAsBytes(),
+      );
+      try {
+        await File(pickedFile.path).delete();
+      } catch (_) {
+        // Best-effort cleanup of the picker's cached plaintext copy.
+      }
       _addedImagePaths.add(localPath);
 
       if (mounted) {
