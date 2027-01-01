@@ -15,7 +15,9 @@ kept, and the choices available to you.
 - Address or place text you type or request through the optional location
   picker, and device coordinates used to look up a place name.
 - Speech audio when you choose to use dictation, handled through your device
-  operating system's speech-recognition service.
+  operating system's speech-recognition service (such as Google on Android or
+  Apple on iOS), which may process the audio on its cloud servers unless
+  on-device recognition is configured or supported on your device.
 - Google account profile details (name, email address, profile photo) when you
   choose to sign in with Google for optional Drive sync.
 - App settings such as theme, display name, biometric-lock preference, trash
@@ -53,9 +55,11 @@ this full Privacy Policy.
 - **Typed location and search text:** sent to OpenStreetMap's Nominatim service
   only for the lookup you request and not kept by the developer. A returned
   place label is stored with that entry until you change or delete the entry.
-- **Speech audio:** dictation audio is handled by your device's speech-recognition service for
-  the dictation you request. The developer does not receive or store the
-  audio.
+- **Speech audio:** dictation audio is handled by your device operating
+  system's speech-recognition service (such as Google on Android or Apple on
+  iOS), which may process the audio on its cloud servers unless on-device
+  recognition is configured or supported on your device. The developer does
+  not receive or store the audio.
 - **Cloud backups:** remain in the hidden app-data folder of your Google Drive
   until you delete all data in Settings while signed in, or disconnect Diary
   from your Google account (Drive settings → Manage apps), which removes its
@@ -196,9 +200,11 @@ and are not included in backups.
   fails, the app leaves the location blank instead of storing raw
   coordinates.
 - **Speech-to-text (optional):** Dictation uses your device operating
-  system's speech-recognition service through the `speech_to_text` plugin.
-  Processing behavior depends on your platform and device speech settings;
-  the developer does not store dictation audio.
+  system's speech-recognition service through the `speech_to_text` plugin
+  (such as Google on Android or Apple on iOS). That service may process the
+  audio on its cloud servers unless on-device recognition is configured or
+  supported on your device; the developer does not receive or store dictation
+  audio.
 - **Sharing a voice recording (optional):** A recording leaves the app only
   when you tap Share recording and pick an app, or export your data. The app
   you pick then handles the file under its own policy.

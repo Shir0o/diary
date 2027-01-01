@@ -189,6 +189,10 @@ class DataRightsService {
     }
   }
 
+  /// Best-effort, non-throwing cleanup of stale plaintext export ZIPs and
+  /// temporary import databases left behind by earlier launches.
+  Future<void> cleanupStaleTemporaryFiles() => _deleteTemporaryFileLeftovers();
+
   Future<void> _deleteTemporaryFileLeftovers() async {
     final directories = <Directory>[];
     try {

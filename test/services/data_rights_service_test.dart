@@ -264,6 +264,28 @@ void main() {
     },
   );
 
+  test(
+    'cleanupStaleTemporaryFiles removes stale exports and temp imports',
+    () async {
+      final export = File('${tempDir.path}/diary_export_old.zip');
+      final importDb = File('${tempDir.path}/temp_import_1_2_3.db');
+      final importWal = File('${tempDir.path}/temp_import_1_2_3.db-wal');
+      final keep = File('${tempDir.path}/keep.txt');
+      await export.writeAsBytes([1]);
+      await importDb.writeAsBytes([2]);
+      await importWal.writeAsBytes([3]);
+      await keep.writeAsBytes([4]);
+      final service = DataRightsService(exportDirectory: () async => tempDir);
+
+      await service.cleanupStaleTemporaryFiles();
+
+      expect(export.existsSync(), isFalse);
+      expect(importDb.existsSync(), isFalse);
+      expect(importWal.existsSync(), isFalse);
+      expect(keep.existsSync(), isTrue);
+    },
+  );
+
   test('exportEntries removes older export zips', () async {
     final older = File('${tempDir.path}/diary_export_old.zip');
     await older.writeAsBytes([1]);
