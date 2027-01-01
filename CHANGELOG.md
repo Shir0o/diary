@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/Shir0o/diary/compare/v0.12.0...v0.12.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **privacy:** sweep stale exports on launch and clarify dictation ([#168](https://github.com/Shir0o/diary/issues/168)) ([a1d6292](https://github.com/Shir0o/diary/commit/a1d629214ee11f04e374c24585dd16a47a3f532b))
+
 ## [0.12.0](https://github.com/Shir0o/diary/compare/v0.11.2...v0.12.0) (2026-12-31)
 
 
