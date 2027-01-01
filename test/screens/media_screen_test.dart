@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:diary/models/diary_entry.dart';
 import 'package:diary/screens/media_screen.dart';
 import 'package:diary/screens/timeline_screen.dart';
+import 'package:diary/services/attachment_vault.dart';
 import 'package:diary/widgets/skeleton_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -148,7 +149,7 @@ void main() {
   });
 
   testWidgets(
-    'MediaScreen renders a locally stored attachment with FileImage',
+    'MediaScreen renders a locally stored attachment from decrypted bytes',
     (tester) async {
       final file = await tester.runAsync(() async {
         final directory = await Directory.systemTemp.createTemp(
@@ -184,10 +185,56 @@ void main() {
       await tester.pump();
 
       final image = tester.widget<Image>(find.byType(Image));
-      expect(image.image, isA<FileImage>());
-      expect((image.image as FileImage).file.path, file.path);
+      expect(image.image, isA<MemoryImage>());
     },
   );
+
+  testWidgets('MediaScreen decrypts an encrypted local attachment', (
+    tester,
+  ) async {
+    AttachmentVault.configuredKey = base64.encode(
+      List<int>.generate(32, (i) => i + 1),
+    );
+    addTearDown(() => AttachmentVault.configuredKey = null);
+    final file = await tester.runAsync(() async {
+      final directory = await Directory.systemTemp.createTemp(
+        'diary_media_encrypted_test',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final created = File('${directory.path}/local.png');
+      await AttachmentVault.shared.writeEncrypted(
+        created.path,
+        _transparentPng,
+      );
+      return created;
+    });
+
+    final entry = DiaryEntry(
+      id: '1',
+      date: DateTime(2026, 4, 24),
+      title: 'Encrypted snap',
+      content: 'Taken on device.',
+      mood: '📷',
+      imageUrls: [file!.path],
+    );
+
+    await tester.pumpWidget(
+      wrap(
+        MediaScreen(entries: [entry], onBackPressed: () {}, onEntryTap: (_) {}),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+
+    final image = tester.widget<Image>(find.byType(Image));
+    expect(image.image, isA<MemoryImage>());
+    expect(
+      AttachmentCipher.isEncryptedPayload(File(file.path).readAsBytesSync()),
+      isTrue,
+    );
+  });
 
   testWidgets(
     'MediaScreen falls back to the striped placeholder for a missing file',

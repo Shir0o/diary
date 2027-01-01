@@ -33,9 +33,11 @@ class FakeVoicePlayer implements VoicePlayer {
   final _playing = StreamController<bool>.broadcast();
   final _position = StreamController<Duration>.broadcast();
   bool fails = false;
+  String? loadedPath;
 
   @override
   Future<Duration?> load(String path) async {
+    loadedPath = path;
     if (fails) throw Exception('not audio');
     return const Duration(minutes: 1, seconds: 5);
   }

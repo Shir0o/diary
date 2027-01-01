@@ -12,6 +12,7 @@ import '../config/app_theme.dart';
 import '../helpers/font_helper.dart';
 import '../models/diary_entry.dart';
 import '../services/attachment_cleanup.dart';
+import '../services/attachment_vault.dart';
 import '../services/theme_service.dart';
 import '../services/voice_recorder.dart';
 import '../widgets/recording_tile.dart';
@@ -122,6 +123,7 @@ class _SpeakScreenState extends State<SpeakScreen> {
     try {
       await _recorder.stop();
       if (!File(path).existsSync()) throw FileSystemException('No file', path);
+      await AttachmentVault.shared.encryptFileInPlace(path);
       final entry = DiaryEntry(
         id: const Uuid().v4(),
         date: DateTime.now(),

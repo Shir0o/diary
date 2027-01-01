@@ -1,6 +1,6 @@
 # Diary Privacy Policy and Notice at Collection
 
-**Last updated:** December 31, 2026
+**Last updated:** January 1, 2027
 
 Diary is a personal journaling app that keeps your entries on your device by
 default. This policy explains what data the app handles, why, how long it is
@@ -121,14 +121,15 @@ marketing.
 
 - All diary entries (including archived and trashed entries) and their
   metadata, stored in a local SQLite database.
-- Photo attachments you add, copied into the app's local documents directory
-  as ordinary image files.
+- Photo attachments you add, stored in the app's local documents directory
+  as AES-256-GCM encrypted files.
 - Voice recordings you add, stored in the app's local documents directory as
-  ordinary audio files (.m4a). They are not transcribed.
+  AES-256-GCM encrypted audio files (.m4a). They are not transcribed.
 - App settings (including your display name and sync preferences) in local
   preferences.
 - A random 256-bit encryption key stored in platform secure storage
-  (Android Keystore / iOS Keychain), protected by your device lock.
+  (Android Keystore / iOS Keychain), protected by your device lock. A
+  separate attachment file key is derived from it with HKDF-SHA256.
 - If you turn on Drive backup: a separate random 256-bit backup key, kept in
   platform secure storage, plus that key in wrapped (encrypted) form.
 
@@ -137,7 +138,14 @@ with SQLCipher using that key. On Linux, Windows, and web the local SQLite
 database is stored unencrypted. If SQLCipher setup or migration fails on
 Android, iOS, or macOS, Diary warns you at launch and stores the database
 unencrypted for that session, then retries encryption on the next launch.
-Photo attachments and voice recordings are not encrypted on any platform. The database key never
+Photo attachments and voice recordings are encrypted at rest on all platforms
+with AES-256-GCM under the derived attachment key; legacy plaintext
+attachments are encrypted and their plaintext originals are removed when the
+app launches. Images are decrypted in memory while displayed. Recordings are
+decrypted to a temporary file for playback that is deleted when the player
+closes or you leave the entry, and stale playback copies are removed on the
+next launch. Sharing a recording or exporting your data
+creates a plaintext copy you choose to send. The database key never
 leaves the device. The optional biometric lock gates the app's UI; it does not
 separately encrypt the database or key, which remain protected by your device
 lock and the operating system's secure storage. While the lock is on, Android
@@ -224,16 +232,22 @@ attachments, or location requests.
 
 - **Export:** Settings → Privacy & data → Export data writes a plaintext zip
   containing `diary_export.jsonl` (all entries, including archived and
-  trashed), your local photo attachments and your voice recordings, then opens
-  the system share sheet so you can save or send it. The app deletes the temporary zip after
-  the share sheet closes.
+  trashed), decrypted copies of your local photo attachments and voice
+  recordings, then opens the system share sheet so you can save or send it.
+  The app deletes the temporary zip after the share sheet closes.
 - **Delete all data:** Settings → Privacy & data → Delete all data
   permanently deletes all local entries, their copied attachment files, any
   other files in the app's attachment directory, your display name, and
   local sync preferences, and this device's copy of the backup key. If you
-  are signed in, it also deletes the encrypted backup from your Drive's
+  are signed in, it first deletes the encrypted backup from your Drive's
   hidden app-data folder and any older `diary.jsonl` and `diary_backup.db`
-  files from My Drive. If you are signed out, the cloud backup is not
+  files from My Drive. If that cloud deletion fails because you are offline
+  or your access expired or was revoked, Diary warns you before deleting
+  anything and lets you either retry later or explicitly delete local data
+  only; the cloud backup then remains until you sign in and delete all data
+  again or revoke Diary's access at Google Account → Security → Third-party
+  apps with account access (myaccount.google.com/permissions), which removes
+  its hidden Drive data. If you are signed out, the cloud backup is not
   removed: the app warns before deleting and tells you afterwards. Sign in
   and run Delete all data again to remove it.
 

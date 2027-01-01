@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:diary/config/app_strings.dart';
 import 'package:diary/models/diary_entry.dart';
+import 'package:diary/services/attachment_vault.dart';
 import 'package:diary/widgets/recording_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -87,6 +89,47 @@ void main() {
 
     expect(find.text(AppStrings.recordingUnavailable), findsOneWidget);
     expect(find.byTooltip('Share recording'), findsNothing);
+  });
+
+  testWidgets('plays an encrypted recording via a temporary decrypted copy', (
+    tester,
+  ) async {
+    AttachmentVault.configuredKey = base64.encode(
+      List<int>.generate(32, (i) => i + 1),
+    );
+    addTearDown(() => AttachmentVault.configuredKey = null);
+    final vault = AttachmentVault(
+      documentsDirectory: () async => dir,
+      temporaryDirectory: () async => dir,
+    );
+    final encrypted = File('${dir.path}/entry_recordings/secure.m4a');
+    await vault.writeEncrypted(encrypted.path, [1, 2, 3]);
+    final player = FakeVoicePlayer();
+    await pumpTiles(tester, [
+      RecordingTile(
+        recording: VoiceRecording(path: encrypted.path, seconds: 5),
+        createPlayer: () => player,
+        vault: vault,
+      ),
+    ]);
+
+    await tester.tap(find.byTooltip('Play recording'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Pause recording'), findsOneWidget);
+    expect(player.loadedPath, isNotNull);
+    expect(player.loadedPath, isNot(encrypted.path));
+    expect(File(player.loadedPath!).readAsBytesSync(), [1, 2, 3]);
+
+    final tempPath = player.loadedPath!;
+    await tester.pumpWidget(const SizedBox());
+    expect(File(tempPath).existsSync(), isFalse);
+    expect(
+      AttachmentCipher.isEncryptedPayload(
+        File(encrypted.path).readAsBytesSync(),
+      ),
+      isTrue,
+    );
   });
 
   testWidgets('says when the file cannot be played', (tester) async {

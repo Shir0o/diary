@@ -8,7 +8,7 @@ void main() {
   ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
 
   test('policy keeps the same Last updated date as the in-app policy', () {
-    expect(policy, contains('**Last updated:** December 31, 2026'));
+    expect(policy, contains('**Last updated:** January 1, 2027'));
   });
 
   test('policy discloses older Drive backups and Replace cloud backup', () {
@@ -36,11 +36,18 @@ void main() {
     expect(policy, contains('excluded from device backups'));
   });
 
-  test('policy discloses voice recordings', () {
-    expect(policy, contains('voice recordings are not encrypted'));
+  test('policy discloses encrypted attachments and recordings', () {
+    expect(policy, contains('voice recordings are encrypted at rest'));
+    expect(policy, contains('AES-256-GCM encrypted files'));
     expect(policy, contains('`entry_recordings`'));
+    expect(policy, contains('legacy plaintext attachments are encrypted'));
     expect(policy, contains('**What is not backed up:**'));
     expect(policy, contains('**Sharing a voice recording (optional):**'));
+  });
+
+  test('policy discloses local-only deletion when Drive deletion fails', () {
+    expect(policy, contains('explicitly delete local data only'));
+    expect(policy, contains('myaccount.google.com/permissions'));
   });
 
   test('policy discloses the neutral age screen and under-13 stop', () {

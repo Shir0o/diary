@@ -1140,12 +1140,13 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _confirmDeleteAllData() async {
     if (_isDeletingData) return;
+    final signedIn = widget.authService.currentUser != null;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete all data?'),
         content: Text(
-          widget.authService.currentUser != null
+          signedIn
               ? 'This permanently deletes all diary entries and attachments '
                     'on this device and your Google Drive backup. This cannot '
                     'be undone.'
@@ -1171,35 +1172,30 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
     if (confirmed != true || !mounted) return;
 
+    final drive = signedIn ? _drive : null;
+    var remoteRemains = false;
     setState(() => _isDeletingData = true);
     try {
-      final signedIn = widget.authService.currentUser != null;
-      await _dataRightsService.deleteAllData(
-        store: widget.entryStore,
-        driveService: signedIn ? widget.authService.driveService : null,
-      );
-      await widget.themeService.clearUserName();
-      if (mounted) {
-        setState(() {
-          _lastSyncAt = null;
-          _backupKeyReady = false;
-          _autoBackup = false;
-          _foreignLegacyKept = false;
-        });
+      try {
+        await _dataRightsService.deleteAllData(
+          store: widget.entryStore,
+          driveService: drive,
+        );
+      } catch (error) {
+        if (!mounted) return;
+        if (drive == null || error is! RemoteBackupDeleteException) rethrow;
+        final localOnly = await _confirmLocalOnlyDelete();
+        if (localOnly != true || !mounted) return;
+        remoteRemains = true;
+        await _dataRightsService.deleteAllData(
+          store: widget.entryStore,
+          driveService: drive,
+          deleteRemote: false,
+        );
       }
-      widget.onSyncCompleted?.call();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            signedIn
-                ? 'All data deleted.'
-                : 'All data on this device deleted. Your Google Drive backup '
-                      "was not removed because you're signed out. Sign in and "
-                      'delete again to remove it.',
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
+      await _finishDeleteAllData(
+        signedIn: signedIn,
+        remoteRemains: remoteRemains,
       );
     } catch (_) {
       if (!mounted) return;
@@ -1212,6 +1208,71 @@ class _SettingsScreenState extends State<SettingsScreen>
     } finally {
       if (mounted) setState(() => _isDeletingData = false);
     }
+  }
+
+  Future<bool?> _confirmLocalOnlyDelete() {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Google Drive backup not deleted'),
+        content: const Text(
+          "Diary couldn't delete your Google Drive backup. You may be offline "
+          'or your Google access may have expired or been revoked.\n\n'
+          'If you are offline, reconnect and choose Delete all data again to '
+          'retry. If you delete only local data now, your encrypted Google '
+          'Drive backup stays in your Google account. To remove it later, '
+          'sign in and choose Delete all data again, or revoke Diary\'s '
+          'access at Google Account → Security → Third-party apps with '
+          'account access (myaccount.google.com/permissions), which removes '
+          'its hidden Drive data.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red[600]),
+            child: const Text('Delete local data only'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _finishDeleteAllData({
+    required bool signedIn,
+    required bool remoteRemains,
+  }) async {
+    await widget.themeService.clearUserName();
+    if (mounted) {
+      setState(() {
+        _lastSyncAt = null;
+        _backupKeyReady = false;
+        _autoBackup = false;
+        _foreignLegacyKept = false;
+      });
+    }
+    widget.onSyncCompleted?.call();
+    if (!mounted) return;
+    final String message;
+    if (!signedIn) {
+      message =
+          'All data on this device deleted. Your Google Drive backup was not '
+          "removed because you're signed out. Sign in and delete again to "
+          'remove it.';
+    } else if (remoteRemains) {
+      message =
+          'All data on this device deleted. Your Google Drive backup was not '
+          "removed. Sign in and delete all data again, or revoke Diary's "
+          'access in your Google Account settings, to remove it.';
+    } else {
+      message = 'All data deleted.';
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
   }
 
   DriveService get _drive =>

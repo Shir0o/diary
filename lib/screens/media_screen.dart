@@ -1,9 +1,8 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../helpers/font_helper.dart';
 import '../models/diary_entry.dart';
+import '../widgets/attachment_image.dart';
 import '../widgets/skeleton_loader.dart';
 import 'timeline_screen.dart'; // To reuse DiagonalStripesPainter
 
@@ -101,8 +100,8 @@ class MediaScreen extends StatelessWidget {
             fit: BoxFit.cover,
             errorBuilder: (_, _, _) => placeholder(),
           )
-        : Image.file(
-            File(imageUrl),
+        : AttachmentImage(
+            path: imageUrl,
             fit: BoxFit.cover,
             errorBuilder: (_, _, _) => placeholder(),
           );

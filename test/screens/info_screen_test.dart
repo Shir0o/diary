@@ -97,7 +97,7 @@ void main() {
       expect(find.text('Requests that can leave your device'), findsOneWidget);
       expect(find.text('Encrypted Drive backup'), findsOneWidget);
       expect(find.text('Retention and your rights'), findsOneWidget);
-      expect(find.textContaining('December 31, 2026'), findsOneWidget);
+      expect(find.textContaining('January 1, 2027'), findsOneWidget);
       expect(find.textContaining('SQLCipher'), findsOneWidget);
       expect(
         find.textContaining('stores the database unencrypted for that session'),
