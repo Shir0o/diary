@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/Shir0o/diary/compare/v0.12.1...v0.13.0) (2027-01-01)
+
+
+### Features
+
+* **privacy:** encrypt local attachments and unblock offline deletion (closes [#167](https://github.com/Shir0o/diary/issues/167)) ([#170](https://github.com/Shir0o/diary/issues/170)) ([ff10817](https://github.com/Shir0o/diary/commit/ff1081749389ce913d7627a1b62025fb19800680))
+
 ## [0.12.1](https://github.com/Shir0o/diary/compare/v0.12.0...v0.12.1) (2027-01-01)
 
 
