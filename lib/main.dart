@@ -26,6 +26,7 @@ import 'screens/entry_detail_screen.dart';
 import 'models/diary_entry.dart';
 import 'widgets/side_drawer.dart';
 import 'services/auth_service.dart';
+import 'services/data_rights_service.dart';
 import 'services/drive_service.dart';
 import 'services/encryption_service.dart';
 import 'services/security_service.dart';
@@ -51,6 +52,8 @@ Future<void> _launch() async {
   // Before any runApp, including the storage recovery screens.
   final securityService = SecurityService();
   await securityService.applyStoredSecureWindow();
+  // Best-effort removal of stale plaintext exports/imports from prior runs.
+  await DataRightsService().cleanupStaleTemporaryFiles();
   final keyService = EncryptionKeyService();
   final String encryptionKey;
   final SqliteDiaryEntryStore entryStore;
