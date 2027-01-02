@@ -21,6 +21,7 @@ import 'package:diary/screens/settings_screen.dart';
 import 'package:diary/screens/timeline_screen.dart';
 import 'package:diary/services/auth_service.dart';
 import 'package:diary/services/security_service.dart';
+import 'package:diary/services/speech_service.dart';
 import 'package:diary/services/theme_service.dart';
 
 class MockGoogleSignIn extends Mock implements GoogleSignIn {}
@@ -28,6 +29,8 @@ class MockGoogleSignIn extends Mock implements GoogleSignIn {}
 class MockSecurityService extends Mock implements SecurityService {}
 
 class MockThemeService extends Mock implements ThemeService {}
+
+class MockSpeechService extends Mock implements SpeechService {}
 
 /// Locates the Flutter SDK's bundled fonts without ever throwing when the SDK
 /// cache is not present (e.g. on a machine that only has the pub cache).
@@ -321,16 +324,83 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Pumps [NewEntryScreen] in isolation for dark, small-font and bottom-sheet
+  /// audits.
+  Future<void> pumpNewEntryAudit(
+    WidgetTester tester, {
+    required Brightness brightness,
+    Size size = const Size(390, 844),
+    double textScaleFactor = 1.0,
+    DiaryEntry? entry,
+    List<String> existingTags = const [],
+    SpeechService? speechService,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    tester.platformDispatcher.textScaleFactorTestValue = textScaleFactor;
+    tester.platformDispatcher.platformBrightnessTestValue = brightness;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      tester.platformDispatcher.clearPlatformBrightnessTestValue();
+    });
+
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: const ValueKey('audit_root'),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.buildTheme(brightness, 'lilac'),
+          home: NewEntryScreen(
+            entry: entry,
+            existingTags: existingTags,
+            speechService: speechService,
+            initialDate: DateTime(2026, 4, 24, 10, 0),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  MockSpeechService createMockSpeechService() {
+    final mock = MockSpeechService();
+    when(() => mock.isListening).thenReturn(false);
+    when(() => mock.isAvailable).thenReturn(true);
+    when(() => mock.initialize()).thenAnswer((_) async => true);
+    when(() => mock.stopListening()).thenAnswer((_) async {});
+    when(
+      () => mock.startListening(
+        onResult: any(named: 'onResult'),
+        onError: any(named: 'onError'),
+        onStatusChange: any(named: 'onStatusChange'),
+        onSoundLevelChange: any(named: 'onSoundLevelChange'),
+      ),
+    ).thenAnswer((invocation) async {
+      final onStatusChange =
+          invocation.namedArguments[#onStatusChange] as Function(bool);
+      onStatusChange(true);
+    });
+    return mock;
+  }
+
   Future<void> captureGolden(
     WidgetTester tester,
     String name, {
     Finder? finder,
   }) async {
     if (!autoUpdateGoldenFiles) return;
-    await expectLater(
-      finder ?? find.byKey(const ValueKey('audit_root')),
-      matchesGoldenFile('goldens/$name.png'),
-    );
+    final previousDisableShadows = debugDisableShadows;
+    debugDisableShadows = false;
+    try {
+      await expectLater(
+        finder ?? find.byKey(const ValueKey('audit_root')),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    } finally {
+      debugDisableShadows = previousDisableShadows;
+    }
   }
 
   /// Audits the screen currently on stage: the 48x48dp Android tap target,
@@ -886,6 +956,158 @@ void main() {
         overflowErrors: overflowErrors,
       );
       await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    });
+
+    testWidgets('new_entry_dark (390x844 @ 1.0x)', (WidgetTester tester) async {
+      final overflowErrors = captureOverflowErrors();
+      await pumpNewEntryAudit(
+        tester,
+        brightness: Brightness.dark,
+        entry: DiaryEntry(
+          id: 'new-entry-dark',
+          date: DateTime(2026, 4, 24, 10, 0),
+          title: 'Quiet evening',
+          content: 'Wrote a few lines before bed.',
+          mood: '😊',
+          location: 'Local Cafe',
+          tags: const ['work', 'outdoors', 'travel'],
+        ),
+      );
+
+      await captureGolden(tester, 'new_entry_dark');
+      await expectScreenGuidelines(
+        tester,
+        label: 'NewEntryScreen (dark)',
+        overflowErrors: overflowErrors,
+      );
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    });
+
+    testWidgets('new_entry_active_dark (390x844 @ 1.0x)', (
+      WidgetTester tester,
+    ) async {
+      final overflowErrors = captureOverflowErrors();
+      final speechService = createMockSpeechService();
+      await pumpNewEntryAudit(
+        tester,
+        brightness: Brightness.dark,
+        entry: DiaryEntry(
+          id: 'new-entry-active-dark',
+          date: DateTime(2026, 4, 24, 10, 0),
+          title: 'Morning thoughts',
+          content: 'Testing dictation layout.',
+          mood: '😌',
+          location: 'Home Office',
+          tags: const ['work'],
+        ),
+        speechService: speechService,
+      );
+
+      await tester.tap(find.byKey(const Key('dictation-button')));
+      await tester.pump();
+      expect(find.text('Listening...'), findsOneWidget);
+
+      await captureGolden(tester, 'new_entry_active_dark');
+      await expectScreenGuidelines(
+        tester,
+        label: 'NewEntryScreen active dictation (dark)',
+        overflowErrors: overflowErrors,
+      );
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    });
+
+    testWidgets('new_entry_small_large_font (320x568 @ 1.6x text scale)', (
+      WidgetTester tester,
+    ) async {
+      final overflowErrors = captureOverflowErrors();
+      const size = Size(320, 568);
+      final speechService = createMockSpeechService();
+      await pumpNewEntryAudit(
+        tester,
+        brightness: Brightness.light,
+        size: size,
+        textScaleFactor: 1.6,
+        entry: DiaryEntry(
+          id: 'new-entry-small',
+          date: DateTime(2026, 4, 24, 10, 0),
+          title: 'Coffee notes',
+          content: '',
+          mood: '😊',
+          location: 'Downtown Coffee Roasters & Bakery',
+          tags: const ['work', 'x'],
+        ),
+        speechService: speechService,
+      );
+
+      await tester.tap(find.byKey(const Key('dictation-button')));
+      await tester.pump();
+      expect(find.text('Listening...'), findsOneWidget);
+
+      for (final text in const [
+        'Saved locally',
+        'Downtown Coffee Roasters & Bakery',
+        'Listening...',
+        'Speak now to dictate your entry',
+        'Stop',
+      ]) {
+        final finder = find.text(text);
+        expect(finder, findsOneWidget, reason: "'$text' must be rendered");
+        expectHorizontallyInside(tester, finder, size.width, reason: "'$text'");
+      }
+
+      await captureGolden(tester, 'new_entry_small_large_font');
+      await expectScreenGuidelines(
+        tester,
+        label: 'NewEntryScreen (320dp @ 1.6x)',
+        overflowErrors: overflowErrors,
+      );
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    });
+
+    testWidgets('tags_sheet_dark (390x844 @ 1.0x)', (
+      WidgetTester tester,
+    ) async {
+      final overflowErrors = captureOverflowErrors();
+      await pumpNewEntryAudit(
+        tester,
+        brightness: Brightness.dark,
+        existingTags: const ['work', 'friends', 'outdoors', 'travel'],
+      );
+
+      await tester.tap(find.byIcon(Icons.label_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('Add Tags'), findsOneWidget);
+
+      await captureGolden(tester, 'tags_sheet_dark');
+      await expectScreenGuidelines(
+        tester,
+        label: 'Add Tags sheet (dark)',
+        overflowErrors: overflowErrors,
+      );
+    });
+
+    testWidgets('tags_sheet_small_large_font (320x568 @ 1.6x text scale)', (
+      WidgetTester tester,
+    ) async {
+      final overflowErrors = captureOverflowErrors();
+      await pumpNewEntryAudit(
+        tester,
+        brightness: Brightness.light,
+        size: const Size(320, 568),
+        textScaleFactor: 1.6,
+        existingTags: const ['work', 'friends', 'outdoors', 'travel'],
+      );
+
+      await tester.tap(find.byIcon(Icons.label_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('Add Tags'), findsOneWidget);
+
+      await captureGolden(tester, 'tags_sheet_small_large_font');
+      await expectScreenGuidelines(
+        tester,
+        label: 'Add Tags sheet (320dp @ 1.6x)',
+        overflowErrors: overflowErrors,
+      );
     });
 
     testWidgets('settings_light (390x844 @ 1.0x)', (WidgetTester tester) async {

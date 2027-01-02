@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:diary/config/app_theme.dart';
 import 'package:diary/models/diary_entry.dart';
 import 'package:diary/screens/new_entry_screen.dart';
 import 'package:diary/services/location_service.dart';
@@ -9,6 +10,42 @@ import 'package:diary/services/speech_service.dart';
 class MockLocationService extends Mock implements LocationService {}
 
 class MockSpeechService extends Mock implements SpeechService {}
+
+MockSpeechService createMockSpeechService() {
+  final mockSpeechService = MockSpeechService();
+  when(() => mockSpeechService.isListening).thenReturn(false);
+  when(() => mockSpeechService.isAvailable).thenReturn(true);
+  when(() => mockSpeechService.initialize()).thenAnswer((_) async => true);
+  when(() => mockSpeechService.stopListening()).thenAnswer((_) async {});
+  when(
+    () => mockSpeechService.startListening(
+      onResult: any(named: 'onResult'),
+      onError: any(named: 'onError'),
+      onStatusChange: any(named: 'onStatusChange'),
+      onSoundLevelChange: any(named: 'onSoundLevelChange'),
+    ),
+  ).thenAnswer((invocation) async {
+    final onStatusChange =
+        invocation.namedArguments[#onStatusChange] as Function(bool);
+    onStatusChange(true);
+  });
+  return mockSpeechService;
+}
+
+void configureTestView(
+  WidgetTester tester, {
+  Size size = const Size(390, 844),
+  double textScaleFactor = 1.0,
+}) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  tester.platformDispatcher.textScaleFactorTestValue = textScaleFactor;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+  });
+}
 
 void main() {
   testWidgets('NewEntryScreen should display all required UI elements', (
@@ -906,4 +943,173 @@ void main() {
 
     expect(find.textContaining('Failed to start dictation:'), findsOneWidget);
   });
+
+  for (final (modeName, theme) in [
+    ('light', AppTheme.lightTheme),
+    ('dark', AppTheme.darkTheme),
+  ]) {
+    testWidgets('Selected tag pills meet 48dp and contrast in $modeName mode', (
+      WidgetTester tester,
+    ) async {
+      configureTestView(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: NewEntryScreen(
+            entry: DiaryEntry(
+              id: 'tags-$modeName',
+              date: DateTime(2026, 4, 24, 10),
+              title: 'Tagged entry',
+              content: 'Tagged body',
+              mood: '😊',
+              tags: const ['x', 'work'],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final tag in const ['x', 'work']) {
+        final label = find.text(tag);
+        expect(label, findsOneWidget);
+        final pill = find.ancestor(
+          of: label,
+          matching: find.byType(ConstrainedBox),
+        );
+        final size = tester.getSize(pill.first);
+        expect(
+          size.width,
+          greaterThanOrEqualTo(48),
+          reason: "'$tag' pill must be at least 48dp wide",
+        );
+        expect(
+          size.height,
+          greaterThanOrEqualTo(48),
+          reason: "'$tag' pill must be at least 48dp tall",
+        );
+      }
+
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+    });
+  }
+
+  for (final (modeName, theme) in [
+    ('light', AppTheme.lightTheme),
+    ('dark', AppTheme.darkTheme),
+  ]) {
+    testWidgets(
+      'Active dictation fits 320x568 @ 1.6x with accessible Stop in $modeName mode',
+      (WidgetTester tester) async {
+        configureTestView(
+          tester,
+          size: const Size(320, 568),
+          textScaleFactor: 1.6,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: NewEntryScreen(speechService: createMockSpeechService()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('dictation-button')));
+        await tester.pump();
+
+        expect(find.text('Listening...'), findsOneWidget);
+        expect(find.text('Speak now to dictate your entry'), findsOneWidget);
+        expect(find.text('Stop'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        final stopButton = find.ancestor(
+          of: find.text('Stop'),
+          matching: find.byType(ElevatedButton),
+        );
+        final stopSize = tester.getSize(stopButton);
+        expect(
+          stopSize.height,
+          greaterThanOrEqualTo(48),
+          reason: 'Stop button must be at least 48dp tall',
+        );
+
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+      },
+    );
+  }
+
+  testWidgets('Bottom toolbar Mood button scrolls the mood section into view', (
+    WidgetTester tester,
+  ) async {
+    configureTestView(tester, size: const Size(320, 568));
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.lightTheme, home: const NewEntryScreen()),
+    );
+    await tester.pumpAndSettle();
+
+    final scrollable = find
+        .descendant(
+          of: find.byType(NewEntryScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final scrollState = tester.state<ScrollableState>(scrollable);
+    scrollState.position.jumpTo(scrollState.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(scrollState.position.pixels, greaterThan(0));
+
+    await tester.tap(find.byIcon(Icons.mood_outlined));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(
+      scrollState.position.pixels,
+      lessThan(scrollState.position.maxScrollExtent),
+    );
+
+    final headingRect = tester.getRect(find.text('HOW ARE YOU FEELING?'));
+    expect(headingRect.top, greaterThanOrEqualTo(0));
+    expect(headingRect.bottom, lessThanOrEqualTo(568));
+  });
+
+  for (final (label, theme, size, textScaleFactor) in [
+    ('dark', AppTheme.darkTheme, const Size(390, 844), 1.0),
+    ('320x568 @ 1.6x', AppTheme.lightTheme, const Size(320, 568), 1.6),
+  ]) {
+    testWidgets(
+      'Add Tags sheet renders without overflow and passes guidelines ($label)',
+      (WidgetTester tester) async {
+        configureTestView(tester, size: size, textScaleFactor: textScaleFactor);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: NewEntryScreen(
+              existingTags: const ['work', 'friends', 'outdoors', 'travel'],
+              entry: DiaryEntry(
+                id: 'tags-sheet',
+                date: DateTime(2026, 4, 24, 10),
+                title: 'Tagged entry',
+                content: 'Body',
+                mood: '😊',
+                tags: const ['work'],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byIcon(Icons.label_outlined));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Add Tags'), findsOneWidget);
+        expect(find.text('Selected Tags'), findsOneWidget);
+        expect(find.text('Suggested Tags'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+      },
+    );
+  }
 }
