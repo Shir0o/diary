@@ -710,10 +710,21 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
                                                 ),
                                                 shape: BoxShape.circle,
                                               ),
-                                              child: const Icon(
-                                                Icons.close,
-                                                size: 16,
-                                                color: Colors.white,
+                                              // Decorative: the outer
+                                              // Semantics labels this control.
+                                              child: const Center(
+                                                child: ExcludeSemantics(
+                                                  child: Text(
+                                                    '✕',
+                                                    style: TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 16,
+                                                      height: 1,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ),
                                               ),
                                             ),
                                           ),
