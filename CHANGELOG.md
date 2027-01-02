@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.1](https://github.com/Shir0o/diary/compare/v0.13.0...v0.13.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **ui:** improve new entry dark mode, contrast, and responsiveness ([#172](https://github.com/Shir0o/diary/issues/172)) ([2344d24](https://github.com/Shir0o/diary/commit/2344d246dbc643797e82dade1704bec506f697f3))
+
 ## [0.13.0](https://github.com/Shir0o/diary/compare/v0.12.1...v0.13.0) (2027-01-01)
 
 
